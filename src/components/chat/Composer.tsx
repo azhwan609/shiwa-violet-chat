@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Check, Paperclip, Timer, Trash2, X } from "lucide-react";
+import { Check, Mic, MicOff, Paperclip, Timer, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,8 @@ type Props = {
   onSendFile: (url: string, name: string) => void;
   dictationText?: string;
   dictationTick?: number;
+  voiceTyping?: boolean;
+  onToggleVoiceTyping?: () => void;
 };
 
 const toolBtn =
@@ -232,6 +234,18 @@ export const Composer = memo(function Composer(p: Props) {
                 <EmojiPicker onPick={insertEmoji} />
               </PopoverContent>
             </Popover>
+            <button
+              type="button"
+              aria-label={
+                p.voiceTyping ? "Stop Persian voice dictation" : "Start Persian voice dictation"
+              }
+              title={p.voiceTyping ? "Stop dictation" : "Persian voice dictation"}
+              onClick={p.onToggleVoiceTyping}
+              onMouseDown={(event) => event.preventDefault()}
+              className={`grid h-8 w-8 place-items-center rounded-full transition active:scale-90 ${p.voiceTyping ? "bg-[#6C38FF]/20 text-[#9b7aff] shadow-[0_0_16px_rgba(108,56,255,.45)] ring-1 ring-[#6C38FF]/60" : "text-primary hover:bg-primary/10"}`}
+            >
+              {p.voiceTyping ? <MicOff size={18} /> : <Mic size={18} />}
+            </button>
             <button
               type="button"
               aria-label="Send"

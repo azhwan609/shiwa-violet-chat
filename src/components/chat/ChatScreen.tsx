@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { ArrowRight, Check, Copy, Mic, MicOff, RotateCcw, Share2, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Copy, RotateCcw, Share2, Sparkles } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -138,6 +138,30 @@ function readLocalMessages(): ChatMessage[] {
   }
 }
 
+async function broadcastPairingEvent(inviteCode: string, roomId: string, backendRoom: boolean) {
+  let channel: ReturnType<typeof supabase.channel> | undefined;
+  try {
+    channel = supabase.channel(`shiwa-pairing-${normalizeInviteCode(inviteCode)}`);
+    await new Promise<void>((resolve, reject) => {
+      channel?.subscribe((status) => {
+        if (status === "SUBSCRIBED") resolve();
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          reject(new Error(`Pairing channel ${status}`));
+        }
+      });
+    });
+    await channel.send({
+      type: "broadcast",
+      event: "partner-connected",
+      payload: { roomId, backendRoom, timestamp: Date.now() },
+    });
+  } catch (error) {
+    console.warn("Pairing broadcast unavailable", error);
+  } finally {
+    if (channel) await supabase.removeChannel(channel);
+  }
+}
+
 export function ChatScreen() {
   const contact = SHIWA;
   // The first render is deterministic on both server and browser; browser state is read in effects.
@@ -149,6 +173,10 @@ export function ChatScreen() {
   const [room, setRoom] = useState<Room | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [resettingInvite, setResettingInvite] = useState(false);
+  const [partnerConnected, setPartnerConnected] = useState<{
+    roomId: string;
+    backendRoom: boolean;
+  } | null>(null);
   const [isVoiceTyping, setIsVoiceTyping] = useState(false);
   const [voiceText, setVoiceText] = useState("");
   const [dictationTick, setDictationTick] = useState(0);
@@ -234,6 +262,43 @@ export function ChatScreen() {
       active = false;
     };
   }, [activateRoom]);
+
+  // Invite owners listen by code, even if this browser has no signed-in Supabase identity.
+  useEffect(() => {
+    if (!myInviteCode) return;
+    let channel: ReturnType<typeof supabase.channel> | undefined;
+    try {
+      channel = supabase
+        .channel(`shiwa-pairing-${normalizeInviteCode(myInviteCode)}`)
+        .on("broadcast", { event: "partner-connected" }, ({ payload }) => {
+          const event = payload as { roomId?: string; backendRoom?: boolean };
+          if (!event.roomId) return;
+          if (!event.backendRoom) {
+            setPartnerConnected({ roomId: event.roomId, backendRoom: false });
+            return;
+          }
+          if (userId) {
+            void supabase
+              .from("rooms")
+              .select("id,user_a,user_b")
+              .eq("id", event.roomId)
+              .maybeSingle()
+              .then(({ data }) => {
+                if (data) void activateRoom(data, userId);
+                else setPartnerConnected({ roomId: event.roomId!, backendRoom: true });
+              });
+          } else {
+            setPartnerConnected({ roomId: event.roomId, backendRoom: true });
+          }
+        })
+        .subscribe();
+    } catch (error) {
+      console.info("Pairing broadcast listener unavailable", error);
+    }
+    return () => {
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [myInviteCode, userId, activateRoom]);
 
   // If another person joins this invite, both sides are moved into the same realtime room.
   useEffect(() => {
@@ -384,6 +449,7 @@ export function ChatScreen() {
             .single();
           if (!loadError && pairedRoom) {
             await activateRoom(pairedRoom, userId);
+            void broadcastPairingEvent(cleanCode, roomId, true);
             setConnecting(false);
             toast.success("Secure room connected.");
             return;
@@ -393,8 +459,15 @@ export function ChatScreen() {
         // Use the local-only chat fallback below if backend pairing cannot be reached.
       }
     }
+    const localPairRoomId = `local-pair-${[
+      normalizeInviteCode(myInviteCode),
+      normalizeInviteCode(cleanCode),
+    ]
+      .sort()
+      .join("-")}`;
+    void broadcastPairingEvent(cleanCode, localPairRoomId, false);
     setRoom({
-      id: `local-${normalizeInviteCode(cleanCode)}`,
+      id: localPairRoomId,
       user_a: "this-device",
       user_b: "partner",
     });
@@ -403,6 +476,33 @@ export function ChatScreen() {
     toast.success(
       "Chat opened in local mode. Cross-device pairing needs a signed-in backend session.",
     );
+  };
+
+  const handleEnterPartnerChat = async () => {
+    if (!partnerConnected) return;
+    const connection = partnerConnected;
+    setPartnerConnected(null);
+    if (connection.backendRoom && userId) {
+      try {
+        const { data } = await supabase
+          .from("rooms")
+          .select("id,user_a,user_b")
+          .eq("id", connection.roomId)
+          .maybeSingle();
+        if (data) {
+          await activateRoom(data, userId);
+          return;
+        }
+      } catch {
+        // Open the same paired fallback if the backend room is not accessible here.
+      }
+    }
+    setRoom({
+      id: connection.roomId,
+      user_a: "paired-device-a",
+      user_b: "paired-device-b",
+    });
+    setStage("chat");
   };
 
   const stopVoiceTyping = useCallback(() => {
@@ -653,9 +753,22 @@ export function ChatScreen() {
     const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(myInviteCode)}`;
     return (
       <div className="relative flex h-[100svh] min-h-[580px] flex-col overflow-y-auto bg-black px-5 py-6 text-white sm:px-7">
+        <video
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          src="/shiwa-pairing.mp4"
+          className="absolute inset-0 w-full h-full object-cover"
+        />
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_50%_42%,rgba(108,56,255,.11),transparent_38%)]"
+          className="pointer-events-none absolute inset-0 z-[1] bg-black/75 backdrop-blur-md"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[2] bg-[radial-gradient(ellipse_at_50%_42%,rgba(108,56,255,.11),transparent_38%)]"
         />
         <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 py-2">
           <header className="flex items-center justify-between">
@@ -703,7 +816,7 @@ export function ChatScreen() {
               />
             </div>
             <p className="mt-3 text-center text-[8px] font-bold tracking-[.3em] text-violet-200/60">
-              SCAN TO PAIR
+              SCAN QR TO PAIR
             </p>
             <div className="mt-4 rounded-2xl border border-white/[.08] bg-black/55 px-4 py-3 text-center">
               <p className="mb-1 text-[7px] font-bold tracking-[.27em] text-white/35">
@@ -713,7 +826,7 @@ export function ChatScreen() {
                 {myInviteCode}
               </p>
             </div>
-            <div className="mt-4 grid grid-cols-[1fr_1fr_48px] gap-2">
+            <div className="mt-4 grid grid-cols-3 gap-2">
               <button
                 onClick={() => void handleCopyCode()}
                 className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[.045] px-2 text-[8px] font-extrabold tracking-[.14em] text-white/80 transition hover:border-violet-300/35 hover:bg-white/[.08]"
@@ -734,14 +847,15 @@ export function ChatScreen() {
               </button>
               <button
                 onClick={() => void handleResetInviteCode()}
-                title="Reset key"
-                aria-label="Reset key"
-                className="grid min-h-11 place-items-center rounded-xl border border-white/10 bg-white/[.045] text-white/50 transition hover:border-violet-300/35 hover:text-white"
+                title="RESET CODE"
+                aria-label="RESET CODE"
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[.045] px-1.5 text-[8px] font-extrabold tracking-[.08em] text-white/65 transition hover:border-violet-300/35 hover:text-white"
               >
                 <RotateCcw
                   size={15}
                   className={resettingInvite ? "animate-[spin_650ms_ease-in-out]" : ""}
                 />
+                RESET CODE
               </button>
             </div>
             <p className="mt-3 text-center text-[8px] leading-4 text-white/30">
@@ -782,6 +896,29 @@ export function ChatScreen() {
             </p>
           </section>
         </div>
+        {partnerConnected && (
+          <div className="fixed inset-0 z-30 grid place-items-center bg-black/70 p-5 backdrop-blur-md">
+            <section className="w-full max-w-sm rounded-3xl border border-violet-300/25 bg-[#090711]/95 p-6 text-center shadow-[0_0_45px_rgba(108,56,255,.3)]">
+              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-violet-300/20 bg-violet-500/15 text-violet-200 shadow-[0_0_25px_rgba(108,56,255,.25)]">
+                <Sparkles size={20} />
+              </span>
+              <h2 className="mt-4 text-sm font-black tracking-[.2em] text-white">
+                PARTNER CONNECTED
+              </h2>
+              <p className="mt-2 text-xs text-white/50">
+                {partnerConnected.backendRoom
+                  ? "Your private room is ready. Enter the chat to continue."
+                  : "Invite activity detected. Cross-device messaging needs an authenticated backend session."}
+              </p>
+              <button
+                onClick={() => void handleEnterPartnerChat()}
+                className="mt-5 w-full rounded-xl bg-[#6C38FF] py-3 text-[9px] font-black tracking-[.22em] text-white shadow-[0_0_25px_rgba(108,56,255,.32)] transition hover:bg-[#805cff]"
+              >
+                ENTER CHAT
+              </button>
+            </section>
+          </div>
+        )}
         <p className="relative z-10 pb-[max(env(safe-area-inset-bottom),4px)] pt-4 text-center text-[7px] font-semibold tracking-[.3em] text-white/20">
           SHIWA · PRIVATE BY DESIGN
         </p>
@@ -813,15 +950,6 @@ export function ChatScreen() {
                 {voiceText || "Listening… speak naturally in Persian"}
               </span>
             </div>
-            <button
-              onClick={() => {
-                stopVoiceTyping();
-                toast.info("Dictation stopped. Your draft remains in the message box.");
-              }}
-              className="rounded-lg bg-[#6C38FF] px-3 py-1 text-xs font-bold text-white"
-            >
-              STOP DICTATION
-            </button>
           </div>
         )}
         <Composer
@@ -837,16 +965,9 @@ export function ChatScreen() {
           onSendFile={onSendFile}
           dictationText={voiceText}
           dictationTick={dictationTick}
+          voiceTyping={isVoiceTyping}
+          onToggleVoiceTyping={toggleVoiceTyping}
         />
-        <button
-          type="button"
-          onClick={toggleVoiceTyping}
-          title={isVoiceTyping ? "Stop voice dictation" : "Start Persian voice dictation"}
-          aria-label={isVoiceTyping ? "Stop voice dictation" : "Start Persian voice dictation"}
-          className={`absolute bottom-20 end-4 z-30 grid h-12 w-12 place-items-center rounded-full shadow-2xl transition-all active:scale-90 ${isVoiceTyping ? "animate-pulse bg-[#6C38FF] text-white ring-4 ring-violet-400/35 shadow-[0_0_28px_rgba(108,56,255,.65)]" : "bg-[#6C38FF] text-white shadow-[0_0_20px_rgba(108,56,255,0.6)] hover:bg-[#5b2de3]"}`}
-        >
-          {isVoiceTyping ? <MicOff size={22} /> : <Mic size={22} />}
-        </button>
       </div>
       <SettingsDialog
         open={settingsOpen}
