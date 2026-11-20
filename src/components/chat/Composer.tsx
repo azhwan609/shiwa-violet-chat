@@ -20,6 +20,8 @@ type Props = {
   onSendImage: (dataUrl: string, caption: string) => void;
   onSendAudio: (url: string, durationMs: number) => void;
   onSendFile: (url: string, name: string) => void;
+  dictationText?: string;
+  dictationTick?: number;
 };
 
 const toolBtn =
@@ -34,6 +36,8 @@ export const Composer = memo(function Composer(p: Props) {
   const [recStart, setRecStart] = useState<number | null>(null);
   const [now, setNow] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
+  const lastDictationTick = useRef(0);
+  const dictationBase = useRef<string | null>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -48,6 +52,20 @@ export const Composer = memo(function Composer(p: Props) {
     el.style.height = "0px";
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
   }, [text]);
+
+  // Keep the draft owned here; replace only the current speech segment as interim results evolve.
+  useEffect(() => {
+    if (p.dictationTick === undefined || p.dictationTick === lastDictationTick.current) return;
+    lastDictationTick.current = p.dictationTick;
+    const spoken = p.dictationText?.trim() ?? "";
+    if (!spoken) {
+      dictationBase.current = null;
+      return;
+    }
+    const base = dictationBase.current ?? text;
+    dictationBase.current = base;
+    setText(`${base}${base ? " " : ""}${spoken}`);
+  }, [p.dictationText, p.dictationTick, text]);
 
   useEffect(() => {
     if (p.replyTo) input.current?.focus();
