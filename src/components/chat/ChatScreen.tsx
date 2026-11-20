@@ -221,6 +221,7 @@ export function ChatScreen() {
   const outgoingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const incomingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [partnerTyping, setPartnerTyping] = useState(false);
+  const [proxyUnavailable, setProxyUnavailable] = useState(false);
 
   const activateRoom = useCallback(async (nextRoom: Room, currentUserId: string) => {
     setRoom(nextRoom);
@@ -959,6 +960,15 @@ export function ChatScreen() {
   const onCall = useCallback(() => setCall("voice"), []);
   const onVideo = useCallback(() => setCall("video"), []);
   const onSettings = useCallback(() => setSettingsOpen(true), []);
+  const onProxyToggle = useCallback(() => {
+    if (proxyUnavailable) {
+      setProxyUnavailable(false);
+      toast.info("DIRECT CONNECTION · relay remains unconfigured.");
+      return;
+    }
+    setProxyUnavailable(true);
+    toast.error("PROXY UNAVAILABLE · no HTTPS/WSS relay is configured; traffic stays direct.");
+  }, [proxyUnavailable]);
 
   if (stage === "intro") {
     return (
@@ -1226,10 +1236,12 @@ export function ChatScreen() {
       <div className="relative mx-auto flex h-full w-full max-w-[560px] flex-col">
         <ChatHeader
           contact={contact}
+          proxyUnavailable={proxyUnavailable}
           onBack={onBack}
           onCall={onCall}
           onVideo={onVideo}
           onSettings={onSettings}
+          onProxyToggle={onProxyToggle}
         />
         {partnerTyping && (
           <div

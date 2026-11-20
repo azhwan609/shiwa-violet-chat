@@ -1,4 +1,4 @@
-/** Pure chat state: messages, outbox lifecycle, self-destruct and proxy state machine. */
+/** Pure chat state: messages, outbox lifecycle, and self-destruct timers. */
 
 export type MessageKind = "text" | "image" | "audio" | "file";
 export type MessageStatus = "queued" | "sent" | "seen" | "failed";
