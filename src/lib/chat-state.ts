@@ -74,20 +74,6 @@ export function expiryFor(createdAt: number, seconds: number): number | undefine
   return seconds > 0 ? createdAt + seconds * 1000 : undefined;
 }
 
-export type ProxyState = "direct" | "connecting" | "connected";
-
-/** What a tap on the vpn button does from each state. */
-export function nextProxyState(state: ProxyState): ProxyState {
-  if (state === "direct") return "connecting";
-  return "direct";
-}
-
-export const PROXY_LABEL: Record<ProxyState, string> = {
-  direct: "Direct",
-  connecting: "Connecting…",
-  connected: "Connected",
-};
-
 export function newId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()

@@ -1,17 +1,14 @@
 import { memo } from "react";
 import { cn } from "@/lib/utils";
-import { PROXY_LABEL, type ProxyState } from "@/lib/chat-state";
 import type { Contact } from "./contact";
 import { BackIcon, GearIcon, PhoneIcon, VideoIcon } from "./icons";
 
 type Props = {
   contact: Contact;
-  proxy: ProxyState;
   onBack: () => void;
   onCall: () => void;
   onVideo: () => void;
   onSettings: () => void;
-  onProxyToggle: () => void;
 };
 
 const iconBtn =
@@ -19,12 +16,10 @@ const iconBtn =
 
 export const ChatHeader = memo(function ChatHeader({
   contact,
-  proxy,
   onBack,
   onCall,
   onVideo,
   onSettings,
-  onProxyToggle,
 }: Props) {
   return (
     <header className="pt-safe-header relative z-10 bg-background">
@@ -39,6 +34,15 @@ export const ChatHeader = memo(function ChatHeader({
         />
         <div className="flex-1" />
         <div className="flex items-center gap-[6px]">
+          <span
+            role="status"
+            aria-label="Direct connection; VPN or proxy relay is not configured"
+            title="Direct connection · VPN/proxy relay is not configured"
+            className="me-1 inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-1 text-[8px] font-bold tracking-[.12em] text-muted-foreground"
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+            DIRECT
+          </span>
           <button type="button" aria-label="Voice call" onClick={onCall} className={iconBtn}>
             <PhoneIcon size={26} />
           </button>
@@ -47,22 +51,6 @@ export const ChatHeader = memo(function ChatHeader({
           </button>
           <button type="button" aria-label="Settings" onClick={onSettings} className={iconBtn}>
             <GearIcon size={27} />
-          </button>
-          <button
-            type="button"
-            onClick={onProxyToggle}
-            aria-label={`BLUE PROXY: ${PROXY_LABEL[proxy]}`}
-            aria-pressed={proxy !== "direct"}
-            title={`BLUE PROXY · ${PROXY_LABEL[proxy]}`}
-            className={cn(
-              "relative grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-primary text-[12.5px] font-bold leading-none text-primary-foreground transition-transform active:scale-90",
-              proxy === "connecting" && "animate-vpn-pulse",
-            )}
-          >
-            <span className="-mt-px">vpn</span>
-            {proxy === "connected" && (
-              <span className="absolute -end-px -top-px h-2 w-2 rounded-full border border-background bg-online" />
-            )}
           </button>
         </div>
       </div>

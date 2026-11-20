@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatReducer, expiryFor, nextProxyState, type ChatMessage } from "@/lib/chat-state";
+import { chatReducer, expiryFor, type ChatMessage } from "@/lib/chat-state";
 
 const msg = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   id: "a",
@@ -37,12 +37,5 @@ describe("self-destruct timer", () => {
   });
   it("never expires messages when the timer is off", () => {
     expect(expiryFor(1000, 0)).toBeUndefined();
-  });
-});
-
-describe("vpn button", () => {
-  it("goes Direct → Connecting, and back to Direct from Connected", () => {
-    expect(nextProxyState("direct")).toBe("connecting");
-    expect(nextProxyState("connected")).toBe("direct");
   });
 });

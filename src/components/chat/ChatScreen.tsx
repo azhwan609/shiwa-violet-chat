@@ -7,11 +7,8 @@ import {
   chatReducer,
   expiryFor,
   newId,
-  nextProxyState,
   previewOf,
-  PROXY_LABEL,
   type ChatMessage,
-  type ProxyState,
   type ReplyRef,
 } from "@/lib/chat-state";
 import { CallOverlay, type CallKind } from "./CallOverlay";
@@ -90,10 +87,13 @@ type StoredMessage = {
   created_at: string;
   expires_at: string | null;
 };
-type RoomTextPayload = {
+type RoomMessagePayload = {
   id: string;
   senderId: string;
-  text: string;
+  kind: "text" | "image";
+  text?: string;
+  mediaPath?: string;
+  fileName?: string;
   createdAt: number;
   expiresAt?: number;
 };
@@ -117,15 +117,26 @@ type SpeechRecognitionLike = {
 
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
-function messageFromRow(row: StoredMessage, currentUserId: string): ChatMessage {
+async function messageFromRow(row: StoredMessage, currentUserId: string): Promise<ChatMessage> {
   const kind =
     row.kind === "image" || row.kind === "audio" || row.kind === "file" ? row.kind : "text";
+  let mediaUrl: string | undefined;
+  if (row.media_path) {
+    if (kind === "image") {
+      const { data, error } = await supabase.storage
+        .from("chat-media")
+        .createSignedUrl(row.media_path, 86_400);
+      if (!error) mediaUrl = data.signedUrl;
+    } else {
+      mediaUrl = row.media_path;
+    }
+  }
   return {
     id: row.client_id || row.id,
     from: row.sender_id === currentUserId ? "me" : "them",
     kind,
     text: row.body ?? undefined,
-    mediaUrl: row.media_path ?? undefined,
+    mediaUrl,
     fileName: row.file_name ?? undefined,
     durationMs: row.duration_ms ?? undefined,
     createdAt: Date.parse(row.created_at),
@@ -194,7 +205,6 @@ export function ChatScreen() {
   const [hydrated, setHydrated] = useState(false);
   const [replyTo, setReplyTo] = useState<ReplyRef | null>(null);
   const [timer, setTimer] = useState(0);
-  const [proxy, setProxy] = useState<ProxyState>("direct");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [call, setCall] = useState<CallKind | null>(null);
   const { settings, update, style } = useChatSettings();
@@ -226,7 +236,9 @@ export function ChatScreen() {
       return;
     }
     const local = readLocalMessages();
-    const remote = (data as StoredMessage[]).map((row) => messageFromRow(row, currentUserId));
+    const remote = await Promise.all(
+      (data as StoredMessage[]).map((row) => messageFromRow(row, currentUserId)),
+    );
     const byId = new Map<string, ChatMessage>();
     [...local, ...remote].forEach((message) => byId.set(message.id, message));
     dispatch({
@@ -341,24 +353,40 @@ export function ChatScreen() {
     });
     roomChannelRef.current = channel;
     channel
-      .on("broadcast", { event: "message" }, ({ payload }) => {
-        const incoming = payload as Partial<RoomTextPayload>;
+      .on("broadcast", { event: "message" }, async ({ payload }) => {
+        const incoming = payload as Partial<RoomMessagePayload>;
         if (
           typeof incoming.id !== "string" ||
           typeof incoming.senderId !== "string" ||
-          typeof incoming.text !== "string" ||
+          (incoming.kind !== "text" && incoming.kind !== "image") ||
           typeof incoming.createdAt !== "number" ||
-          incoming.senderId === ownDeviceId
-        ) {
+          incoming.senderId === ownDeviceId ||
+          (incoming.kind === "text" && typeof incoming.text !== "string") ||
+          (incoming.kind === "image" && typeof incoming.mediaPath !== "string")
+        )
           return;
+        let mediaUrl: string | undefined;
+        if (incoming.kind === "image" && incoming.mediaPath) {
+          const { data, error } = await supabase.storage
+            .from("chat-media")
+            .createSignedUrl(incoming.mediaPath, 86_400);
+          if (error || !data?.signedUrl) {
+            toast.error(
+              "A partner photo arrived but could not be opened. Check chat-media access.",
+            );
+            return;
+          }
+          mediaUrl = data.signedUrl;
         }
         dispatch({
           type: "enqueue",
           message: {
             id: incoming.id,
             from: "them",
-            kind: "text",
+            kind: incoming.kind,
             text: incoming.text,
+            mediaUrl,
+            fileName: incoming.fileName,
             createdAt: incoming.createdAt,
             status: "sent",
             expiresAt: incoming.expiresAt,
@@ -366,9 +394,16 @@ export function ChatScreen() {
         });
         void channel.send({
           type: "broadcast",
-          event: "receipt",
+          event: "read_receipt",
           payload: { messageId: incoming.id, senderId: ownDeviceId, status: "seen" },
         });
+      })
+      .on("broadcast", { event: "read_receipt" }, ({ payload }) => {
+        const receipt = payload as { messageId?: string; senderId?: string; status?: string };
+        if (receipt.senderId === ownDeviceId || !receipt.messageId) return;
+        if (receipt.status === "seen") dispatch({ type: "seen", id: receipt.messageId });
+        else if (receipt.status === "delivered")
+          dispatch({ type: "delivered", id: receipt.messageId });
       })
       .on("broadcast", { event: "receipt" }, ({ payload }) => {
         const receipt = payload as { messageId?: string; senderId?: string; status?: string };
@@ -463,7 +498,9 @@ export function ChatScreen() {
         (payload) => {
           const row = payload.new as StoredMessage;
           if (row.sender_id === userId) return;
-          dispatch({ type: "enqueue", message: messageFromRow(row, userId) });
+          void messageFromRow(row, userId).then((message) =>
+            dispatch({ type: "enqueue", message }),
+          );
         },
       )
       .subscribe();
@@ -743,9 +780,10 @@ export function ChatScreen() {
       const createdAt = Date.now();
       const expiresAt = expiryFor(createdAt, timerRef.current);
       const ownDeviceId = deviceIdRef.current ?? "shiwa-device";
-      const payload: RoomTextPayload = {
+      const payload: RoomMessagePayload = {
         id: clientId,
         senderId: ownDeviceId,
+        kind: "text",
         text,
         createdAt,
         ...(expiresAt === undefined ? {} : { expiresAt }),
@@ -815,9 +853,89 @@ export function ChatScreen() {
   );
 
   const onSendImage = useCallback(
-    (mediaUrl: string, caption: string) =>
-      enqueue({ kind: "image", mediaUrl, text: caption || undefined }),
-    [enqueue],
+    async (dataUrl: string, caption: string) => {
+      if (!room || !userId || room.id.startsWith("local-pair-")) {
+        toast.error(
+          "Photo delivery needs an authenticated, paired room. Local-only chats cannot share photos.",
+        );
+        return;
+      }
+      const clientId = newId();
+      const createdAt = Date.now();
+      const expiresAt = expiryFor(createdAt, timerRef.current);
+      try {
+        const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
+        if (!match?.[1] || !match[2]) throw new Error("Invalid photo data.");
+        const mimeType = match[1];
+        const bytes = Uint8Array.from(atob(match[2]), (character) => character.charCodeAt(0));
+        const blob = new Blob([bytes], { type: mimeType });
+        const extension = mimeType.split("/")[1]?.replace("jpeg", "jpg") || "jpg";
+        const mediaPath = `${room.id}/${clientId}.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from("chat-media")
+          .upload(mediaPath, blob, {
+            contentType: mimeType,
+            upsert: false,
+          });
+        if (uploadError) throw uploadError;
+        const { data: signed, error: signError } = await supabase.storage
+          .from("chat-media")
+          .createSignedUrl(mediaPath, 86_400);
+        if (signError || !signed?.signedUrl)
+          throw signError ?? new Error("Could not create photo access URL.");
+        dispatch({
+          type: "enqueue",
+          message: {
+            id: clientId,
+            from: "me",
+            kind: "image",
+            mediaUrl: signed.signedUrl,
+            text: caption || undefined,
+            createdAt,
+            status: "queued",
+            replyTo: replyRef.current ?? undefined,
+            expiresAt,
+          },
+        });
+        setReplyTo(null);
+        const payload: RoomMessagePayload = {
+          id: clientId,
+          senderId: deviceIdRef.current ?? "shiwa-device",
+          kind: "image",
+          mediaPath,
+          fileName: `photo.${extension}`,
+          createdAt,
+          ...(caption ? { text: caption } : {}),
+          ...(expiresAt === undefined ? {} : { expiresAt }),
+        };
+        const broadcastStatus = await sendRoomBroadcast("message", payload);
+        if (broadcastStatus !== "ok") throw new Error("Room broadcast was not acknowledged.");
+        const { error: saveError } = await supabase.from("messages").insert({
+          room_id: room.id,
+          sender_id: userId,
+          client_id: clientId,
+          kind: "image",
+          body: caption || null,
+          media_path: mediaPath,
+          file_name: `photo.${extension}`,
+          expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
+        });
+        if (saveError) {
+          console.warn("Photo sent live but not saved to history", saveError);
+          dispatch({ type: "delivered", id: clientId });
+          toast.error("Photo sent, but could not be saved to message history.");
+          return;
+        }
+        dispatch({ type: "delivered", id: clientId });
+      } catch (error) {
+        console.error("Photo delivery failed", error);
+        dispatch({ type: "failed", id: clientId });
+        toast.error(
+          "Photo could not be shared. Check sign-in, paired-room access, and the chat-media bucket.",
+        );
+      }
+    },
+    [room, userId, sendRoomBroadcast],
   );
   const onSendAudio = useCallback(
     (mediaUrl: string, durationMs: number) => enqueue({ kind: "audio", mediaUrl, durationMs }),
@@ -833,21 +951,6 @@ export function ChatScreen() {
     [],
   );
   const onCancelReply = useCallback(() => setReplyTo(null), []);
-  const proxyRef = useRef(proxy);
-  proxyRef.current = proxy;
-  const onProxyToggle = useCallback(() => {
-    const next = nextProxyState(proxyRef.current);
-    setProxy(next);
-    toast(`BLUE PROXY · ${PROXY_LABEL[next]}`);
-  }, []);
-  useEffect(() => {
-    if (proxy !== "connecting") return;
-    const timeout = setTimeout(() => {
-      setProxy("connected");
-      toast.success(`BLUE PROXY · ${PROXY_LABEL.connected}`);
-    }, 1400);
-    return () => clearTimeout(timeout);
-  }, [proxy]);
 
   const onBack = useCallback(() => {
     if (room) setStage("invite");
@@ -1123,12 +1226,10 @@ export function ChatScreen() {
       <div className="relative mx-auto flex h-full w-full max-w-[560px] flex-col">
         <ChatHeader
           contact={contact}
-          proxy={proxy}
           onBack={onBack}
           onCall={onCall}
           onVideo={onVideo}
           onSettings={onSettings}
-          onProxyToggle={onProxyToggle}
         />
         {partnerTyping && (
           <div
