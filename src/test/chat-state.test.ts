@@ -17,6 +17,16 @@ describe("outbox", () => {
     expect(queued[0]?.status).toBe("queued");
     expect(chatReducer(queued, { type: "delivered", id: "a" })[0]?.status).toBe("sent");
   });
+  it("deduplicates the same message arriving through broadcast and database changes", () => {
+    const queued = chatReducer([], { type: "enqueue", message: msg() });
+    expect(chatReducer(queued, { type: "enqueue", message: msg({ from: "them" }) })).toHaveLength(
+      1,
+    );
+  });
+  it("keeps seen receipts when a late persistence acknowledgement arrives", () => {
+    const seen = chatReducer([msg({ status: "seen" })], { type: "delivered", id: "a" });
+    expect(seen[0]?.status).toBe("seen");
+  });
 });
 
 describe("self-destruct timer", () => {

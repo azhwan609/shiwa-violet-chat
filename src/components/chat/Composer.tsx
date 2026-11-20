@@ -20,6 +20,7 @@ type Props = {
   onSendImage: (dataUrl: string, caption: string) => void;
   onSendAudio: (url: string, durationMs: number) => void;
   onSendFile: (url: string, name: string) => void;
+  onTyping?: (draft: string) => void;
   dictationText?: string;
   dictationTick?: number;
   voiceTyping?: boolean;
@@ -66,8 +67,10 @@ export const Composer = memo(function Composer(p: Props) {
     }
     const base = dictationBase.current ?? text;
     dictationBase.current = base;
-    setText(`${base}${base ? " " : ""}${spoken}`);
-  }, [p.dictationText, p.dictationTick, text]);
+    const next = `${base}${base ? " " : ""}${spoken}`;
+    setText(next);
+    p.onTyping?.(next);
+  }, [p, text]);
 
   useEffect(() => {
     if (p.replyTo) input.current?.focus();
@@ -87,6 +90,7 @@ export const Composer = memo(function Composer(p: Props) {
     }
     p.onSendText(value);
     setText("");
+    p.onTyping?.("");
     input.current?.focus();
   }, [text, p]);
 
@@ -207,7 +211,10 @@ export const Composer = memo(function Composer(p: Props) {
             rows={1}
             dir="auto"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              p.onTyping?.(e.target.value);
+            }}
             onKeyDown={onKey}
             placeholder="Message"
             aria-label="Message"
@@ -245,15 +252,6 @@ export const Composer = memo(function Composer(p: Props) {
               className={`grid h-8 w-8 place-items-center rounded-full transition active:scale-90 ${p.voiceTyping ? "bg-[#6C38FF]/20 text-[#9b7aff] shadow-[0_0_16px_rgba(108,56,255,.45)] ring-1 ring-[#6C38FF]/60" : "text-primary hover:bg-primary/10"}`}
             >
               {p.voiceTyping ? <MicOff size={18} /> : <Mic size={18} />}
-            </button>
-            <button
-              type="button"
-              aria-label="Send"
-              onClick={send}
-              onMouseDown={(e) => e.preventDefault()}
-              className="grid h-8 w-8 place-items-center text-primary active:scale-90"
-            >
-              <SendIcon size={26} />
             </button>
           </div>
         </div>
@@ -338,8 +336,19 @@ export const Composer = memo(function Composer(p: Props) {
           <MicIcon size={28} />
         </button>
         {timerLabel && p.timerSeconds > 0 && (
-          <span className="ms-auto text-xs text-muted-foreground">Timer · {timerLabel}</span>
+          <span className="text-xs text-muted-foreground">Timer · {timerLabel}</span>
         )}
+        <button
+          type="button"
+          aria-label="Send message"
+          title="Send message"
+          onClick={send}
+          onMouseDown={(event) => event.preventDefault()}
+          disabled={!text.trim()}
+          className="ms-auto grid h-10 w-10 shrink-0 place-items-center rounded-full border border-violet-300/35 bg-[#6C38FF] text-white shadow-[0_0_22px_rgba(108,56,255,.42)] transition hover:bg-[#7c52ff] active:scale-90 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+        >
+          <SendIcon size={21} />
+        </button>
       </div>
 
       <input

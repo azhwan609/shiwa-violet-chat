@@ -90,6 +90,13 @@ type StoredMessage = {
   created_at: string;
   expires_at: string | null;
 };
+type RoomTextPayload = {
+  id: string;
+  senderId: string;
+  text: string;
+  createdAt: number;
+  expiresAt?: number;
+};
 
 type SpeechRecognitionLike = {
   lang: string;
@@ -196,6 +203,14 @@ export function ChatScreen() {
   replyRef.current = replyTo;
   const timerRef = useRef(timer);
   timerRef.current = timer;
+  const roomChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const deviceIdRef = useRef<string | null>(null);
+  deviceIdRef.current ??= newId();
+  const outgoingTypingRef = useRef(false);
+  const lastTypingSignalAtRef = useRef(0);
+  const outgoingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const incomingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [partnerTyping, setPartnerTyping] = useState(false);
 
   const activateRoom = useCallback(async (nextRoom: Room, currentUserId: string) => {
     setRoom(nextRoom);
@@ -317,7 +332,127 @@ export function ChatScreen() {
     };
   }, [userId, room, activateRoom]);
 
-  // Realtime inserts from the paired person appear immediately in the transcript.
+  // One room channel carries message payloads, seen receipts, and debounced typing state.
+  useEffect(() => {
+    if (!room) return;
+    const ownDeviceId = deviceIdRef.current ?? "shiwa-device";
+    const channel = supabase.channel(`room:${room.id}`, {
+      config: { broadcast: { self: false, ack: true } },
+    });
+    roomChannelRef.current = channel;
+    channel
+      .on("broadcast", { event: "message" }, ({ payload }) => {
+        const incoming = payload as Partial<RoomTextPayload>;
+        if (
+          typeof incoming.id !== "string" ||
+          typeof incoming.senderId !== "string" ||
+          typeof incoming.text !== "string" ||
+          typeof incoming.createdAt !== "number" ||
+          incoming.senderId === ownDeviceId
+        ) {
+          return;
+        }
+        dispatch({
+          type: "enqueue",
+          message: {
+            id: incoming.id,
+            from: "them",
+            kind: "text",
+            text: incoming.text,
+            createdAt: incoming.createdAt,
+            status: "sent",
+            expiresAt: incoming.expiresAt,
+          },
+        });
+        void channel.send({
+          type: "broadcast",
+          event: "receipt",
+          payload: { messageId: incoming.id, senderId: ownDeviceId, status: "seen" },
+        });
+      })
+      .on("broadcast", { event: "receipt" }, ({ payload }) => {
+        const receipt = payload as { messageId?: string; senderId?: string; status?: string };
+        if (receipt.senderId === ownDeviceId || !receipt.messageId) return;
+        if (receipt.status === "seen") dispatch({ type: "seen", id: receipt.messageId });
+        else if (receipt.status === "delivered")
+          dispatch({ type: "delivered", id: receipt.messageId });
+      })
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        const typing = payload as { senderId?: string; typing?: boolean };
+        if (typing.senderId === ownDeviceId) return;
+        if (incomingTypingTimeoutRef.current) clearTimeout(incomingTypingTimeoutRef.current);
+        setPartnerTyping(Boolean(typing.typing));
+        if (typing.typing) {
+          incomingTypingTimeoutRef.current = setTimeout(() => setPartnerTyping(false), 2_000);
+        }
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          if (outgoingTypingRef.current) {
+            void channel.send({
+              type: "broadcast",
+              event: "typing",
+              payload: { senderId: ownDeviceId, typing: true },
+            });
+          }
+        }
+      });
+
+    return () => {
+      if (outgoingTypingTimeoutRef.current) clearTimeout(outgoingTypingTimeoutRef.current);
+      if (incomingTypingTimeoutRef.current) clearTimeout(incomingTypingTimeoutRef.current);
+      if (outgoingTypingRef.current) {
+        void channel.send({
+          type: "broadcast",
+          event: "typing",
+          payload: { senderId: ownDeviceId, typing: false },
+        });
+      }
+      outgoingTypingRef.current = false;
+      setPartnerTyping(false);
+      if (roomChannelRef.current === channel) roomChannelRef.current = null;
+      void supabase.removeChannel(channel);
+    };
+  }, [room]);
+
+  const sendRoomBroadcast = useCallback(async (event: string, payload: unknown) => {
+    const channel = roomChannelRef.current;
+    if (!channel) return "unavailable";
+    try {
+      return await channel.send({ type: "broadcast", event, payload });
+    } catch (error) {
+      console.warn(`Room ${event} broadcast failed`, error);
+      return "error";
+    }
+  }, []);
+
+  const handleTypingDraft = useCallback(
+    (draft: string) => {
+      const ownDeviceId = deviceIdRef.current ?? "shiwa-device";
+      if (draft.trim()) {
+        const now = Date.now();
+        if (!outgoingTypingRef.current || now - lastTypingSignalAtRef.current >= 1_000) {
+          outgoingTypingRef.current = true;
+          lastTypingSignalAtRef.current = now;
+          void sendRoomBroadcast("typing", { senderId: ownDeviceId, typing: true });
+        }
+      }
+      if (outgoingTypingTimeoutRef.current) clearTimeout(outgoingTypingTimeoutRef.current);
+      if (!draft.trim()) {
+        outgoingTypingRef.current = false;
+        lastTypingSignalAtRef.current = 0;
+        void sendRoomBroadcast("typing", { senderId: ownDeviceId, typing: false });
+        return;
+      }
+      outgoingTypingTimeoutRef.current = setTimeout(() => {
+        outgoingTypingRef.current = false;
+        void sendRoomBroadcast("typing", { senderId: ownDeviceId, typing: false });
+      }, 2_000);
+    },
+    [sendRoomBroadcast],
+  );
+
+  // Postgres changes remain a durable fallback and are deduplicated against broadcasts.
   useEffect(() => {
     if (!room || !userId) return;
     const channel = supabase
@@ -599,7 +734,46 @@ export function ChatScreen() {
   const onSendText = useCallback(
     (text: string) => {
       const clientId = enqueue({ kind: "text", text });
-      if (!room || !userId) return;
+      if (!room) {
+        dispatch({ type: "failed", id: clientId });
+        toast.error("Join a chat room before sending messages.");
+        return;
+      }
+
+      const createdAt = Date.now();
+      const expiresAt = expiryFor(createdAt, timerRef.current);
+      const ownDeviceId = deviceIdRef.current ?? "shiwa-device";
+      const payload: RoomTextPayload = {
+        id: clientId,
+        senderId: ownDeviceId,
+        text,
+        createdAt,
+        ...(expiresAt === undefined ? {} : { expiresAt }),
+      };
+      let broadcastAccepted = false;
+      let persisted = false;
+      const timeout = setTimeout(() => {
+        if (!broadcastAccepted && !persisted) {
+          dispatch({ type: "failed", id: clientId });
+          toast.error("Message could not reach your partner. Check the connection and retry.");
+        }
+      }, 12_000);
+
+      void (async () => {
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const status = await sendRoomBroadcast("message", payload);
+          if (status === "ok") {
+            broadcastAccepted = true;
+            dispatch({ type: "delivered", id: clientId });
+            clearTimeout(timeout);
+            return;
+          }
+          if (attempt < 5) await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+      })();
+
+      // Local invite rooms rely on Broadcast only; signed-in rooms also persist to Supabase.
+      if (!userId || room.id.startsWith("local-pair-")) return;
       void supabase
         .from("messages")
         .insert({
@@ -608,21 +782,36 @@ export function ChatScreen() {
           client_id: clientId,
           kind: "text",
           body: text,
-          expires_at:
-            timerRef.current > 0
-              ? new Date(Date.now() + timerRef.current * 1000).toISOString()
-              : null,
+          expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
         })
-        .then(({ error }) => {
-          if (error) {
-            dispatch({ type: "failed", id: clientId });
-            toast.error("Message could not be delivered.");
-          } else {
+        .then(
+          ({ error }) => {
+            if (error) {
+              console.warn("Message persistence failed after live send", error);
+              if (!broadcastAccepted) {
+                dispatch({ type: "failed", id: clientId });
+                clearTimeout(timeout);
+                toast.error("Message could not be saved or delivered.");
+              } else {
+                toast.error("Sent live, but could not be saved to message history.");
+              }
+              return;
+            }
+            persisted = true;
             dispatch({ type: "delivered", id: clientId });
-          }
-        });
+            clearTimeout(timeout);
+          },
+          (error: unknown) => {
+            console.warn("Message persistence request failed", error);
+            if (!broadcastAccepted) {
+              dispatch({ type: "failed", id: clientId });
+              clearTimeout(timeout);
+              toast.error("Message could not be saved or delivered.");
+            }
+          },
+        );
     },
-    [enqueue, room, userId],
+    [enqueue, room, sendRoomBroadcast, userId],
   );
 
   const onSendImage = useCallback(
@@ -941,6 +1130,20 @@ export function ChatScreen() {
           onSettings={onSettings}
           onProxyToggle={onProxyToggle}
         />
+        {partnerTyping && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex h-7 shrink-0 items-center gap-2 px-4 text-[10px] font-semibold tracking-[.08em] text-violet-300"
+          >
+            <span className="flex gap-0.5" aria-hidden="true">
+              <span className="h-1 w-1 animate-bounce rounded-full bg-violet-300 [animation-delay:-.2s]" />
+              <span className="h-1 w-1 animate-bounce rounded-full bg-violet-300 [animation-delay:-.1s]" />
+              <span className="h-1 w-1 animate-bounce rounded-full bg-violet-300" />
+            </span>
+            SHIWA is typing...
+          </div>
+        )}
         <MessageList contact={contact} messages={messages} onReply={onReply} />
         {isVoiceTyping && (
           <div className="mx-4 mb-2 flex items-center justify-between rounded-2xl border border-[#6C38FF] bg-[#6C38FF]/15 p-3 backdrop-blur-md">
@@ -963,6 +1166,7 @@ export function ChatScreen() {
           onSendImage={onSendImage}
           onSendAudio={onSendAudio}
           onSendFile={onSendFile}
+          onTyping={handleTypingDraft}
           dictationText={voiceText}
           dictationTick={dictationTick}
           voiceTyping={isVoiceTyping}

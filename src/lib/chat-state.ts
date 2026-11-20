@@ -1,7 +1,7 @@
 /** Pure chat state: messages, outbox lifecycle, self-destruct and proxy state machine. */
 
 export type MessageKind = "text" | "image" | "audio" | "file";
-export type MessageStatus = "queued" | "sent" | "failed";
+export type MessageStatus = "queued" | "sent" | "seen" | "failed";
 
 export type ReplyRef = { id: string; from: "me" | "them"; preview: string };
 
@@ -24,6 +24,7 @@ export type ChatAction =
   | { type: "hydrate"; messages: ChatMessage[] }
   | { type: "enqueue"; message: ChatMessage }
   | { type: "delivered"; id: string }
+  | { type: "seen"; id: string }
   | { type: "failed"; id: string }
   | { type: "expire"; now: number };
 
@@ -32,11 +33,20 @@ export function chatReducer(state: ChatMessage[], action: ChatAction): ChatMessa
     case "hydrate":
       return action.messages;
     case "enqueue":
+      if (state.some((message) => message.id === action.message.id)) return state;
       return [...state, action.message];
     case "delivered":
-      return state.map((m) => (m.id === action.id ? { ...m, status: "sent" } : m));
+      return state.map((m) =>
+        m.id === action.id && m.status !== "seen" ? { ...m, status: "sent" } : m,
+      );
+    case "seen":
+      return state.map((m) => (m.id === action.id ? { ...m, status: "seen" } : m));
     case "failed":
-      return state.map((m) => (m.id === action.id ? { ...m, status: "failed" } : m));
+      return state.map((m) =>
+        m.id === action.id && m.status !== "sent" && m.status !== "seen"
+          ? { ...m, status: "failed" }
+          : m,
+      );
     case "expire": {
       const next = state.filter((m) => !m.expiresAt || m.expiresAt > action.now);
       return next.length === state.length ? state : next;

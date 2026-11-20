@@ -1,5 +1,5 @@
 import { memo, useRef, useState, type PointerEvent } from "react";
-import { AlertCircle, Check, Clock3, FileText, Reply, Timer } from "lucide-react";
+import { AlertCircle, Check, CheckCheck, Clock3, FileText, Reply, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/lib/chat-state";
 import { AudioPlayer } from "./AudioPlayer";
@@ -139,6 +139,8 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
               <Clock3 size={11} aria-label="Sending" />
             ) : message.status === "failed" ? (
               <AlertCircle size={12} aria-label="Failed" />
+            ) : message.status === "seen" ? (
+              <CheckCheck size={13} aria-label="Seen" />
             ) : (
               <Check size={13} aria-label="Sent" />
             ))}
