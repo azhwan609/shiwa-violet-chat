@@ -172,6 +172,11 @@
   animation: vpn-pulse 1.1s ease-out infinite;
 }
 
+/* Hide only the timeline on the deployed intro clip; leave its footer text intact. */
+body:has(video[src*="shiwa-intro.mp4"]) [class~="h-[3px]"].overflow-hidden {
+  display: none !important;
+}
+
 @keyframes rec-blink {
   50% {
     opacity: 0.25;

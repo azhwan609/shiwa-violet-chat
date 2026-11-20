@@ -11,6 +11,7 @@ import {
   type ChatMessage,
   type ReplyRef,
 } from "@/lib/chat-state";
+import { RealtimeReadinessGate } from "@/lib/realtime-readiness";
 import { CallOverlay, type CallKind } from "./CallOverlay";
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
@@ -214,6 +215,10 @@ export function ChatScreen() {
   const timerRef = useRef(timer);
   timerRef.current = timer;
   const roomChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const roomChannelReadinessRef = useRef<{
+    channel: ReturnType<typeof supabase.channel>;
+    gate: RealtimeReadinessGate;
+  } | null>(null);
   const deviceIdRef = useRef<string | null>(null);
   deviceIdRef.current ??= newId();
   const outgoingTypingRef = useRef(false);
@@ -352,7 +357,9 @@ export function ChatScreen() {
     const channel = supabase.channel(`room:${room.id}`, {
       config: { broadcast: { self: false, ack: true } },
     });
+    const gate = new RealtimeReadinessGate();
     roomChannelRef.current = channel;
+    roomChannelReadinessRef.current = { channel, gate };
     channel
       .on("broadcast", { event: "message" }, async ({ payload }) => {
         const incoming = payload as Partial<RoomMessagePayload>;
@@ -423,6 +430,7 @@ export function ChatScreen() {
         }
       })
       .subscribe((status) => {
+        gate.update(status);
         if (status === "SUBSCRIBED") {
           if (outgoingTypingRef.current) {
             void channel.send({
@@ -446,16 +454,22 @@ export function ChatScreen() {
       }
       outgoingTypingRef.current = false;
       setPartnerTyping(false);
+      gate.close();
+      if (roomChannelReadinessRef.current?.channel === channel) {
+        roomChannelReadinessRef.current = null;
+      }
       if (roomChannelRef.current === channel) roomChannelRef.current = null;
       void supabase.removeChannel(channel);
     };
   }, [room]);
 
   const sendRoomBroadcast = useCallback(async (event: string, payload: unknown) => {
-    const channel = roomChannelRef.current;
-    if (!channel) return "unavailable";
+    const connection = roomChannelReadinessRef.current;
+    if (!connection || roomChannelRef.current !== connection.channel) return "unavailable";
+    const ready = await connection.gate.wait(5_000);
+    if (!ready || roomChannelReadinessRef.current !== connection) return "unavailable";
     try {
-      return await channel.send({ type: "broadcast", event, payload });
+      return await connection.channel.send({ type: "broadcast", event, payload });
     } catch (error) {
       console.warn(`Room ${event} broadcast failed`, error);
       return "error";
@@ -799,7 +813,7 @@ export function ChatScreen() {
       }, 12_000);
 
       void (async () => {
-        for (let attempt = 0; attempt < 6; attempt += 1) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
           const status = await sendRoomBroadcast("message", payload);
           if (status === "ok") {
             broadcastAccepted = true;
@@ -807,7 +821,15 @@ export function ChatScreen() {
             clearTimeout(timeout);
             return;
           }
-          if (attempt < 5) await new Promise((resolve) => setTimeout(resolve, 400));
+          if (status === "unavailable") {
+            if (!userId || room.id.startsWith("local-pair-")) {
+              dispatch({ type: "failed", id: clientId });
+              clearTimeout(timeout);
+              toast.error("Message could not reach your partner. Check the connection and retry.");
+            }
+            return;
+          }
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 200));
         }
       })();
 
