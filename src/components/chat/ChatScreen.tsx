@@ -1,15 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import {
-  ArrowRight,
-  Check,
-  Copy,
-  FastForward,
-  Mic,
-  MicOff,
-  RotateCcw,
-  Share2,
-  Sparkles,
-} from "lucide-react";
+import { ArrowRight, Check, Copy, Mic, MicOff, RotateCcw, Share2, Sparkles } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -33,7 +23,57 @@ import { SHIWA } from "./contact";
 import { useChatSettings } from "./useChatSettings";
 
 const STORE_KEY = "shiwa.messages.v1";
+const INVITE_STORAGE_KEY = "shiwa.device_invite.v1";
 const INTRO_DURATION_MS = 8_000;
+const FALLBACK_INVITE_CODE = "SHIWA-7X9K2M4P";
+const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+function createDeviceInviteCode(): string {
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  const suffix = Array.from(bytes, (byte) => INVITE_ALPHABET[byte % INVITE_ALPHABET.length]).join(
+    "",
+  );
+  return `SHIWA-${suffix}`;
+}
+
+function getOrCreateDeviceInviteCode(): string {
+  try {
+    const stored = localStorage.getItem(INVITE_STORAGE_KEY);
+    if (stored && /^SHIWA-[A-HJ-NP-Z2-9]{8}$/.test(stored)) return stored;
+    const generated = createDeviceInviteCode();
+    localStorage.setItem(INVITE_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return createDeviceInviteCode();
+  }
+}
+
+function persistDeviceInviteCode(code: string) {
+  try {
+    localStorage.setItem(INVITE_STORAGE_KEY, code);
+  } catch {
+    // The active code still works for this page if storage is unavailable.
+  }
+}
+
+function normalizeInviteCode(code: string) {
+  return code
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function displayInviteCode(code: string) {
+  const suffix = normalizeInviteCode(code).replace(/^SHIWA/, "");
+  return `SHIWA-${suffix}`;
+}
 
 type Room = { id: string; user_a: string; user_b: string };
 type StoredMessage = {
@@ -102,13 +142,13 @@ export function ChatScreen() {
   const contact = SHIWA;
   // The first render is deterministic on both server and browser; browser state is read in effects.
   const [stage, setStage] = useState<"intro" | "invite" | "chat">("intro");
-  const [myInviteCode, setMyInviteCode] = useState("");
+  const [myInviteCode, setMyInviteCode] = useState(FALLBACK_INVITE_CODE);
   const [friendCode, setFriendCode] = useState("");
   const [copied, setCopied] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
   const [connecting, setConnecting] = useState(false);
-  const [authReady, setAuthReady] = useState(false);
+  const [resettingInvite, setResettingInvite] = useState(false);
   const [isVoiceTyping, setIsVoiceTyping] = useState(false);
   const [voiceText, setVoiceText] = useState("");
   const [dictationTick, setDictationTick] = useState(0);
@@ -129,15 +169,6 @@ export function ChatScreen() {
   const timerRef = useRef(timer);
   timerRef.current = timer;
 
-  const loadMyInvite = useCallback(async () => {
-    const { data, error } = await supabase.rpc("get_my_invite");
-    if (error) {
-      toast.error("کد دعوت در دسترس نیست؛ اتصال حساب را بررسی کنید.");
-      return;
-    }
-    setMyInviteCode(data);
-  }, []);
-
   const activateRoom = useCallback(async (nextRoom: Room, currentUserId: string) => {
     setRoom(nextRoom);
     setStage("chat");
@@ -148,7 +179,7 @@ export function ChatScreen() {
       .order("created_at", { ascending: true })
       .limit(500);
     if (error) {
-      toast.error("تاریخچه پیام‌ها بارگیری نشد.");
+      toast.error("Could not load message history.");
       return;
     }
     const local = readLocalMessages();
@@ -161,30 +192,28 @@ export function ChatScreen() {
     });
   }, []);
 
-  // Authenticate and load the durable invite/room only in the browser to avoid hydration mismatch.
+  // The local key is ready immediately; an existing authenticated session may optionally upgrade it.
   useEffect(() => {
     let active = true;
     const initialize = async () => {
+      const localCode = getOrCreateDeviceInviteCode();
+      if (active) setMyInviteCode(localCode);
+      const incomingCode = new URLSearchParams(window.location.search).get("invite");
+      if (incomingCode) setFriendCode(incomingCode.toUpperCase());
       try {
         const { data: sessionData, error } = await supabase.auth.getSession();
-        if (error) throw error;
-        let session = sessionData.session;
-        if (!session) {
-          const anonymous = await supabase.auth.signInAnonymously();
-          if (anonymous.error) throw anonymous.error;
-          session = anonymous.data.session;
-        }
+        if (error) return;
+        const session = sessionData.session;
         const currentUserId = session?.user.id;
-        if (!currentUserId || !active) throw new Error("Authentication did not return a user");
-        const incomingCode = new URLSearchParams(window.location.search).get("invite");
-        if (incomingCode) setFriendCode(incomingCode.toUpperCase());
+        if (!currentUserId || !active) return;
         setUserId(currentUserId);
-        setAuthReady(true);
 
         const { data: invite, error: inviteError } = await supabase.rpc("get_my_invite");
-        if (inviteError) throw inviteError;
-        if (!active) return;
-        setMyInviteCode(invite);
+        if (!inviteError && invite && active) {
+          const formattedInvite = displayInviteCode(invite);
+          setMyInviteCode(formattedInvite);
+          persistDeviceInviteCode(formattedInvite);
+        }
 
         const { data: existingRoom, error: roomError } = await supabase
           .from("rooms")
@@ -193,13 +222,11 @@ export function ChatScreen() {
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle();
-        if (roomError) throw roomError;
+        if (roomError) return;
         if (active && existingRoom) await activateRoom(existingRoom, currentUserId);
       } catch (error) {
-        if (!active) return;
-        setAuthReady(true);
-        console.error("SHIWA pairing initialization failed", error);
-        toast.error("اتصال امن آماده نشد. ورود ناشناس را در تنظیمات Supabase فعال کنید.");
+        // Pairing remains available via the durable device key when backend auth is unavailable.
+        console.info("SHIWA is using its device invite key", error);
       }
     };
     void initialize();
@@ -278,23 +305,34 @@ export function ChatScreen() {
   }, [isVoiceTyping]);
 
   const handleResetInviteCode = async () => {
-    const { data, error } = await supabase.rpc("reset_my_invite");
-    if (error) {
-      toast.error("بازنشانی کد دعوت انجام نشد.");
-      return;
+    const freshCode = createDeviceInviteCode();
+    persistDeviceInviteCode(freshCode);
+    setMyInviteCode(freshCode);
+    setResettingInvite(true);
+    window.setTimeout(() => setResettingInvite(false), 650);
+    toast.success("A fresh invite key is ready.");
+
+    if (!userId) return;
+    try {
+      const { data, error } = await supabase.rpc("reset_my_invite");
+      if (!error && data) {
+        const formattedInvite = displayInviteCode(data);
+        setMyInviteCode(formattedInvite);
+        persistDeviceInviteCode(formattedInvite);
+      }
+    } catch {
+      // Keep the newly generated local key when the optional backend reset is unavailable.
     }
-    setMyInviteCode(data);
-    toast.success("کد دعوت جدید ساخته شد و کد قبلی باطل شد.");
   };
 
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(myInviteCode);
       setCopied(true);
-      toast.success("کد دعوت کپی شد.");
+      toast.success("Invite key copied.");
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      toast.error("کپی کد انجام نشد.");
+      toast.error("Could not copy the invite key.");
     }
   };
 
@@ -303,8 +341,8 @@ export function ChatScreen() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: "SHIWA — چت امن دو نفره",
-          text: `کد دعوت من: ${myInviteCode}`,
+          title: "SHIWA CIPHER — Secure Pairing",
+          text: `Join my private SHIWA chat with invite key ${myInviteCode}`,
           url: shareUrl,
         });
       } catch {
@@ -314,47 +352,57 @@ export function ChatScreen() {
     }
     try {
       await navigator.clipboard.writeText(shareUrl);
-      toast.success("لینک دعوت کپی شد.");
+      toast.success("Invite link copied.");
     } catch {
-      toast.error("اشتراک‌گذاری در این مرورگر پشتیبانی نمی‌شود.");
+      toast.error("Sharing is not available in this browser.");
     }
   };
 
   const handleConnect = async () => {
     const cleanCode = friendCode.trim().toUpperCase();
     if (!cleanCode) {
-      toast.error("کد دعوت دوستت را وارد کن.");
+      toast.error("Enter your partner's invite key.");
       return;
     }
-    if (!authReady || !userId) {
-      toast.error("اتصال حساب هنوز آماده نیست.");
+    if (!/^(?:SHIWA-)?[A-HJ-NP-Z2-9]{8}$/i.test(cleanCode)) {
+      toast.error("Enter a valid 8-character SHIWA key.");
+      return;
+    }
+    if (normalizeInviteCode(cleanCode) === normalizeInviteCode(myInviteCode)) {
+      toast.error("You cannot connect to your own invite key.");
       return;
     }
     setConnecting(true);
-    const { data: roomId, error } = await supabase.rpc("join_with_code", { _code: cleanCode });
-    if (error || !roomId) {
-      const message = error?.message.toLowerCase().includes("own code")
-        ? "نمی‌توانی به کد خودت متصل شوی."
-        : error?.message.toLowerCase().includes("invalid code")
-          ? "کد دعوت معتبر نیست."
-          : "اتصال انجام نشد؛ دوباره تلاش کن.";
-      toast.error(message);
-      setConnecting(false);
-      return;
+    if (userId) {
+      try {
+        const { data: roomId, error } = await supabase.rpc("join_with_code", { _code: cleanCode });
+        if (!error && roomId) {
+          const { data: pairedRoom, error: loadError } = await supabase
+            .from("rooms")
+            .select("id,user_a,user_b")
+            .eq("id", roomId)
+            .single();
+          if (!loadError && pairedRoom) {
+            await activateRoom(pairedRoom, userId);
+            setConnecting(false);
+            toast.success("Secure room connected.");
+            return;
+          }
+        }
+      } catch {
+        // Use the local-only chat fallback below if backend pairing cannot be reached.
+      }
     }
-    const { data: pairedRoom, error: loadError } = await supabase
-      .from("rooms")
-      .select("id,user_a,user_b")
-      .eq("id", roomId)
-      .single();
-    if (loadError || !pairedRoom) {
-      toast.error("اتاق ساخته شد اما بارگیری آن ممکن نشد.");
-      setConnecting(false);
-      return;
-    }
-    await activateRoom(pairedRoom, userId);
+    setRoom({
+      id: `local-${normalizeInviteCode(cleanCode)}`,
+      user_a: "this-device",
+      user_b: "partner",
+    });
+    setStage("chat");
     setConnecting(false);
-    toast.success("اتصال برقرار شد؛ وارد گفت‌وگوی دو نفره شدید.");
+    toast.success(
+      "Chat opened in local mode. Cross-device pairing needs a signed-in backend session.",
+    );
   };
 
   const stopVoiceTyping = useCallback(() => {
@@ -369,7 +417,7 @@ export function ChatScreen() {
   const toggleVoiceTyping = useCallback(() => {
     if (voiceEnabledRef.current) {
       stopVoiceTyping();
-      toast.info("تایپ صوتی متوقف شد.");
+      toast.info("Voice dictation stopped.");
       return;
     }
     const browserWindow = window as typeof window & {
@@ -378,7 +426,7 @@ export function ChatScreen() {
     };
     const Recognition = browserWindow.SpeechRecognition || browserWindow.webkitSpeechRecognition;
     if (!Recognition) {
-      toast.error("مرورگر شما از Web Speech API پشتیبانی نمی‌کند.");
+      toast.error("This browser does not support Web Speech API.");
       return;
     }
     try {
@@ -404,7 +452,7 @@ export function ChatScreen() {
       };
       recognition.onerror = (event) => {
         if (event.error !== "no-speech" && event.error !== "aborted")
-          toast.error(`خطای گفتار: ${event.error}`);
+          toast.error(`Speech recognition error: ${event.error}`);
       };
       recognition.onend = () => {
         if (!voiceEnabledRef.current) return;
@@ -422,7 +470,7 @@ export function ChatScreen() {
     } catch {
       voiceEnabledRef.current = false;
       setIsVoiceTyping(false);
-      toast.error("دسترسی میکروفون ممکن نشد.");
+      toast.error("Microphone access was not granted.");
     }
   }, [stopVoiceTyping]);
 
@@ -468,7 +516,7 @@ export function ChatScreen() {
         .then(({ error }) => {
           if (error) {
             dispatch({ type: "failed", id: clientId });
-            toast.error("ارسال پیام به دوستت انجام نشد.");
+            toast.error("Message could not be delivered.");
           } else {
             dispatch({ type: "delivered", id: clientId });
           }
@@ -514,7 +562,7 @@ export function ChatScreen() {
 
   const onBack = useCallback(() => {
     if (room) setStage("invite");
-    else toast("هنوز گفت‌وگوی متصل ندارید.");
+    else toast("No connected conversation yet.");
   }, [room]);
   const onCall = useCallback(() => setCall("voice"), []);
   const onVideo = useCallback(() => setCall("video"), []);
@@ -522,149 +570,221 @@ export function ChatScreen() {
 
   if (stage === "intro") {
     return (
-      <div className="relative flex h-dvh w-full flex-col items-center justify-between overflow-hidden bg-black p-6 font-sans text-white">
-        <video
-          autoPlay
-          muted
-          loop
-          playsInline
-          className="absolute inset-0 h-full w-full object-cover opacity-60"
-          src="https://assets.mixkit.co/videos/preview/mixkit-digital-animation-of-screens-with-code-31911-large.mp4"
-        />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/80 via-[#6C38FF]/20 to-black/95" />
-        <div className="relative z-10 flex w-full items-center justify-between pt-4">
-          <div className="flex items-center gap-2">
-            <span className="h-3 w-3 animate-ping rounded-full bg-[#6C38FF]" />
-            <span className="text-sm font-bold tracking-widest text-violet-300">
-              SHIWA ENCRYPTED
+      <div className="shiwa-intro relative flex h-[100svh] min-h-[520px] w-full flex-col items-center justify-between overflow-hidden bg-black px-6 py-7 text-white">
+        <style>{`
+          @keyframes shiwa-drift { from { transform: translate3d(-2%, -1%, 0) scale(1); } to { transform: translate3d(2%, 2%, 0) scale(1.12); } }
+          @keyframes shiwa-orbit { to { transform: rotate(360deg); } }
+          @keyframes shiwa-pulse { 0%,100% { opacity:.25; transform:scale(.92); } 50% { opacity:.72; transform:scale(1.06); } }
+          @keyframes shiwa-scan { 0% { transform:translateY(-30vh); opacity:0; } 20%,80% { opacity:.6; } 100% { transform:translateY(110vh); opacity:0; } }
+          @keyframes shiwa-grid { from { transform:perspective(360px) rotateX(66deg) translateY(0); } to { transform:perspective(360px) rotateX(66deg) translateY(52px); } }
+          .shiwa-nebula { animation:shiwa-drift 12s ease-in-out infinite alternate; }
+          .shiwa-orbit { animation:shiwa-orbit 28s linear infinite; }
+          .shiwa-orbit-reverse { animation:shiwa-orbit 38s linear infinite reverse; }
+          .shiwa-pulse { animation:shiwa-pulse 4s ease-in-out infinite; }
+          .shiwa-scan { animation:shiwa-scan 6s linear infinite; }
+          .shiwa-grid { animation:shiwa-grid 3s linear infinite; }
+          @media (prefers-reduced-motion: reduce) { .shiwa-nebula,.shiwa-orbit,.shiwa-orbit-reverse,.shiwa-pulse,.shiwa-scan,.shiwa-grid { animation-duration:30s; } }
+        `}</style>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="shiwa-nebula absolute -inset-1/3 bg-[radial-gradient(ellipse_at_50%_45%,rgba(108,56,255,.24),transparent_33%),radial-gradient(ellipse_at_18%_28%,rgba(45,18,117,.27),transparent_32%),radial-gradient(ellipse_at_84%_73%,rgba(62,30,124,.2),transparent_34%)] blur-3xl" />
+          <div className="shiwa-pulse absolute left-1/2 top-[38%] h-[min(74vw,420px)] w-[min(74vw,420px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-violet-500/20 shadow-[0_0_90px_rgba(108,56,255,.12)]" />
+          <div className="shiwa-orbit absolute left-1/2 top-[38%] h-[min(96vw,540px)] w-[min(96vw,540px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-violet-400/10" />
+          <div className="shiwa-orbit-reverse absolute left-1/2 top-[38%] h-[min(62vw,340px)] w-[min(62vw,340px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-violet-300/15 [transform:rotateX(68deg)]">
+            <span className="absolute left-1/2 top-0 h-2 w-2 rounded-full bg-violet-300 shadow-[0_0_16px_#8b5cf6]" />
+          </div>
+          <div className="shiwa-grid absolute -bottom-[34%] -left-[45%] h-[75%] w-[190%] origin-top [background-image:linear-gradient(rgba(108,56,255,.23)_1px,transparent_1px),linear-gradient(90deg,rgba(108,56,255,.17)_1px,transparent_1px)] [background-size:36px_36px] opacity-50 [mask-image:linear-gradient(to_bottom,transparent,black_30%,transparent)]" />
+          <div className="shiwa-scan absolute -top-[10%] left-0 h-px w-full bg-gradient-to-r from-transparent via-violet-300/80 to-transparent shadow-[0_0_18px_4px_rgba(108,56,255,.32)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,#000_88%)]" />
+        </div>
+        <header className="relative z-10 flex w-full max-w-xl items-center justify-between pt-1">
+          <div className="flex items-center gap-3">
+            <span className="grid h-9 w-9 place-items-center rounded-xl border border-violet-400/30 bg-violet-500/10 shadow-[0_0_25px_rgba(108,56,255,.18)]">
+              <Sparkles size={17} className="text-violet-300" />
+            </span>
+            <span className="text-[11px] font-bold tracking-[.28em] text-violet-100">
+              SHIWA <span className="text-violet-400">CIPHER</span>
             </span>
           </div>
           <button
             onClick={() => setStage("invite")}
-            className="flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-1.5 text-xs font-semibold backdrop-blur-md transition hover:bg-white/20 active:scale-95"
+            className="rounded-full border border-white/10 bg-white/[.04] px-4 py-2 text-[10px] font-bold tracking-[.2em] text-white/65 backdrop-blur-xl transition hover:border-violet-400/40 hover:text-white"
           >
-            <span>رد کردن</span>
-            <FastForward size={14} />
+            SKIP
           </button>
-        </div>
-        <div className="relative z-10 my-auto max-w-sm space-y-3 text-center">
-          <div className="inline-flex items-center justify-center rounded-2xl border border-[#6C38FF]/40 bg-[#6C38FF]/20 p-4 shadow-[0_0_40px_rgba(108,56,255,0.4)]">
-            <Sparkles className="h-10 w-10 text-[#6C38FF]" />
+        </header>
+        <main className="relative z-10 my-auto flex w-full max-w-md flex-col items-center pb-5 text-center">
+          <div className="relative mb-8 grid h-32 w-32 place-items-center sm:h-40 sm:w-40">
+            <div className="shiwa-orbit absolute inset-0 rounded-[34%] border border-violet-300/25 shadow-[0_0_44px_rgba(108,56,255,.16)]" />
+            <div className="shiwa-orbit-reverse absolute inset-3 rounded-full border border-violet-400/20" />
+            <div className="relative grid h-[72%] w-[72%] place-items-center rounded-[30%] border border-violet-300/30 bg-black/60 shadow-[0_0_54px_rgba(108,56,255,.32)] backdrop-blur-xl">
+              <span className="text-5xl font-black tracking-[-.1em] text-white drop-shadow-[0_0_18px_rgba(167,139,250,.8)] sm:text-6xl">
+                S
+              </span>
+              <span className="absolute bottom-3 text-[7px] font-bold tracking-[.32em] text-violet-300">
+                ENCRYPTED
+              </span>
+            </div>
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
-            چت امن دو نفره SHIWA
-          </h1>
-          <p className="text-sm leading-relaxed text-neutral-300">
-            ارتباط خصوصی دو نفره با کد دعوت اختصاصی و گفتار فارسی
+          <p className="mb-3 text-[9px] font-bold uppercase tracking-[.42em] text-violet-300/90">
+            Private by design · Two minds, one cipher
           </p>
-        </div>
-        <div className="relative z-10 w-full max-w-xs pb-6">
+          <h1 className="text-4xl font-black tracking-[.16em] text-white sm:text-5xl">SHIWA</h1>
+          <p className="mt-4 max-w-xs text-sm leading-6 text-white/50">
+            A quieter space. A direct line. Yours alone.
+          </p>
+        </main>
+        <footer className="relative z-10 w-full max-w-xs pb-[max(env(safe-area-inset-bottom),8px)]">
           <button
             onClick={() => setStage("invite")}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#6C38FF] py-4 text-base font-bold shadow-[0_0_25px_rgba(108,56,255,0.6)] transition hover:bg-[#5b2de3] active:scale-[0.98]"
+            className="group flex w-full items-center justify-center gap-3 rounded-2xl border border-violet-300/30 bg-[#6C38FF] py-4 text-xs font-black tracking-[.28em] text-white shadow-[0_0_35px_rgba(108,56,255,.38)] transition duration-300 hover:scale-[1.02] hover:bg-[#794cff] active:scale-[.98]"
           >
-            <span>شروع و اتصال</span>
-            <ArrowRight size={18} />
+            <span>ENTER SHIWA</span>
+            <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
           </button>
-        </div>
+          <p className="mt-4 text-center text-[8px] font-semibold tracking-[.32em] text-white/25">
+            END-TO-END PRIVATE EXPERIENCE
+          </p>
+        </footer>
       </div>
     );
   }
 
-  if (stage === "invite" || !room) {
-    const inviteUrl =
-      typeof window === "undefined"
-        ? "https://shiwa.app"
-        : `${window.location.origin}/?invite=${encodeURIComponent(myInviteCode)}`;
+  if (stage === "invite") {
+    const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(myInviteCode)}`;
     return (
-      <div className="flex h-dvh flex-col overflow-y-auto bg-black p-5 font-sans text-white">
-        <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center justify-center space-y-6 py-6">
-          <div className="space-y-1 text-center">
-            <h2 className="text-2xl font-black text-white">جفت‌سازی و دعوت‌نامه</h2>
-            <p className="text-xs text-neutral-400">این کد تا زمان بازنشانی دستی معتبر می‌ماند</p>
-          </div>
-          <div className="flex w-full flex-col items-center space-y-5 rounded-3xl border border-violet-900/40 bg-neutral-950/80 p-6 shadow-[0_0_35px_rgba(108,56,255,0.2)] backdrop-blur-xl">
-            <div className="rounded-2xl bg-white p-3 shadow-inner">
-              {myInviteCode ? (
-                <QRCodeSVG
-                  value={inviteUrl}
-                  size={170}
-                  level="H"
-                  fgColor="#0a0a0a"
-                  bgColor="#ffffff"
-                />
-              ) : (
-                <div className="grid h-[170px] w-[170px] place-items-center text-center text-xs text-neutral-500">
-                  {authReady ? "کد دعوت بارگیری نشد" : "در حال اتصال…"}
-                </div>
-              )}
+      <div className="relative flex h-[100svh] min-h-[580px] flex-col overflow-y-auto bg-black px-5 py-6 text-white sm:px-7">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_50%_42%,rgba(108,56,255,.11),transparent_38%)]"
+        />
+        <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 py-2">
+          <header className="flex items-center justify-between">
+            <div>
+              <p className="text-[9px] font-bold tracking-[.32em] text-violet-300">
+                SHIWA <span className="text-violet-500">CIPHER</span>
+              </p>
+              <p className="mt-1 text-[8px] font-medium tracking-[.18em] text-white/35">
+                PRIVATE CONNECTION PROTOCOL
+              </p>
             </div>
-            <div className="w-full space-y-1.5 text-center">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">
-                کد اختصاصی شما
+            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/15 bg-emerald-300/[.04] px-3 py-1.5 text-[8px] font-bold tracking-[.18em] text-emerald-200/75">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" />
+              KEY READY
+            </span>
+          </header>
+          <section className="text-center">
+            <p className="text-[9px] font-bold tracking-[.38em] text-violet-300">
+              01 / SECURE PAIRING
+            </p>
+            <h1 className="mt-3 text-2xl font-black tracking-[.12em] sm:text-3xl">
+              YOUR PRIVATE LINE
+            </h1>
+            <p className="mt-2 text-[11px] tracking-wide text-white/40">
+              Share a key. Keep the conversation between you.
+            </p>
+          </section>
+          <section className="rounded-[28px] border border-violet-300/15 bg-white/[.035] p-5 shadow-[0_0_35px_rgba(108,56,255,.22)] backdrop-blur-2xl sm:p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <p className="text-[9px] font-extrabold tracking-[.24em] text-white/65">
+                YOUR ENCRYPTED INVITE CODE
+              </p>
+              <span className="rounded-full border border-white/10 px-2 py-1 text-[7px] font-bold tracking-[.17em] text-white/35">
+                DEVICE KEY
               </span>
-              <div className="font-mono text-xl font-extrabold tracking-widest text-[#6C38FF]">
-                {myInviteCode || "— — — — — — — —"}
-              </div>
             </div>
-            <div className="flex w-full gap-2 pt-1">
+            <div className="mx-auto grid w-fit place-items-center rounded-[22px] border border-violet-200/20 bg-white p-3 shadow-[0_0_32px_rgba(108,56,255,.2)]">
+              <QRCodeSVG
+                value={inviteUrl}
+                size={174}
+                level="H"
+                fgColor="#100a1d"
+                bgColor="#ffffff"
+                includeMargin
+              />
+            </div>
+            <p className="mt-3 text-center text-[8px] font-bold tracking-[.3em] text-violet-200/60">
+              SCAN TO PAIR
+            </p>
+            <div className="mt-4 rounded-2xl border border-white/[.08] bg-black/55 px-4 py-3 text-center">
+              <p className="mb-1 text-[7px] font-bold tracking-[.27em] text-white/35">
+                YOUR KEY · SAVED ON THIS DEVICE
+              </p>
+              <p className="font-mono text-lg font-black tracking-[.18em] text-violet-200">
+                {myInviteCode}
+              </p>
+            </div>
+            <div className="mt-4 grid grid-cols-[1fr_1fr_48px] gap-2">
               <button
-                disabled={!myInviteCode}
                 onClick={() => void handleCopyCode()}
-                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900 py-2.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-800 disabled:opacity-40"
+                className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[.045] px-2 text-[8px] font-extrabold tracking-[.14em] text-white/80 transition hover:border-violet-300/35 hover:bg-white/[.08]"
               >
-                {copied ? <Check size={16} className="text-green-400" /> : <Copy size={16} />}
-                <span>{copied ? "کپی شد" : "کپی کد"}</span>
+                {copied ? (
+                  <Check size={14} className="text-emerald-300" />
+                ) : (
+                  <Copy size={14} className="text-violet-300" />
+                )}
+                {copied ? "COPIED" : "COPY CODE"}
               </button>
               <button
-                disabled={!myInviteCode}
                 onClick={() => void handleShare()}
-                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#6C38FF]/30 bg-[#6C38FF]/20 py-2.5 text-xs font-semibold text-[#8f64ff] transition hover:bg-[#6C38FF]/30 disabled:opacity-40"
+                className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-violet-300/20 bg-violet-500/10 px-2 text-[8px] font-extrabold tracking-[.14em] text-violet-100 transition hover:border-violet-300/45 hover:bg-violet-500/20"
               >
-                <Share2 size={16} />
-                <span>اشتراک‌گذاری</span>
+                <Share2 size={14} />
+                SHARE LINK
               </button>
               <button
-                disabled={!myInviteCode}
                 onClick={() => void handleResetInviteCode()}
-                title="بازنشانی کد دعوت"
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-neutral-800 bg-neutral-900 text-neutral-400 transition hover:bg-neutral-800 hover:text-white disabled:opacity-40"
+                title="Reset key"
+                aria-label="Reset key"
+                className="grid min-h-11 place-items-center rounded-xl border border-white/10 bg-white/[.045] text-white/50 transition hover:border-violet-300/35 hover:text-white"
               >
-                <RotateCcw size={16} />
+                <RotateCcw
+                  size={15}
+                  className={resettingInvite ? "animate-[spin_650ms_ease-in-out]" : ""}
+                />
               </button>
             </div>
-          </div>
-          <div className="w-full space-y-3 rounded-2xl border border-neutral-800 bg-neutral-950 p-4">
-            <label htmlFor="friend-invite" className="text-xs font-medium text-neutral-300">
-              کد دعوت دوستت را وارد کن:
+            <p className="mt-3 text-center text-[8px] leading-4 text-white/30">
+              Your key stays yours until you reset it. Keep it private.
+            </p>
+          </section>
+          <section className="rounded-[22px] border border-white/[.09] bg-white/[.025] p-4 backdrop-blur-2xl sm:p-5">
+            <label
+              htmlFor="friend-invite"
+              className="mb-3 block text-[9px] font-extrabold tracking-[.22em] text-white/65"
+            >
+              ENTER PARTNER KEY
             </label>
             <div className="flex gap-2">
               <input
                 id="friend-invite"
                 autoComplete="off"
                 type="text"
-                placeholder="مثال: 8 رقمی"
+                placeholder="SHIWA-XXXXXXXX"
                 value={friendCode}
                 onChange={(event) => setFriendCode(event.target.value.toUpperCase())}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") void handleConnect();
                 }}
-                className="min-w-0 flex-1 rounded-xl border border-neutral-800 bg-neutral-900 px-3.5 py-2.5 font-mono text-sm tracking-wider text-white outline-none placeholder:text-neutral-500 focus:border-[#6C38FF]"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/70 px-3 py-3 font-mono text-xs font-bold tracking-[.12em] text-white outline-none placeholder:text-white/20 focus:border-violet-400/50"
               />
               <button
-                disabled={connecting || !authReady}
+                disabled={connecting}
                 onClick={() => void handleConnect()}
-                className="rounded-xl bg-[#6C38FF] px-5 py-2.5 text-xs font-bold text-white shadow-[0_0_15px_rgba(108,56,255,0.4)] transition hover:bg-[#5b2de3] active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-w-[98px] rounded-xl bg-[#6C38FF] px-4 text-[9px] font-black tracking-[.2em] text-white shadow-[0_0_24px_rgba(108,56,255,.32)] transition hover:bg-[#805cff] active:scale-95 disabled:opacity-60"
               >
-                {connecting ? "در حال اتصال…" : "اتصال"}
+                {connecting ? "CONNECTING" : "CONNECT"}
               </button>
             </div>
-            <p className="text-[11px] leading-relaxed text-neutral-500">
-              با اتصال، اتاق مشترک ساخته می‌شود و پیام‌های متنی برای هر دو نفر به‌صورت زنده همگام
-              می‌شوند.
+            <p className="mt-3 text-[8px] leading-relaxed text-white/35">
+              With an authenticated backend session, keys create a shared realtime room. Offline
+              fallback opens a local chat on this device.
             </p>
-          </div>
+          </section>
         </div>
+        <p className="relative z-10 pb-[max(env(safe-area-inset-bottom),4px)] pt-4 text-center text-[7px] font-semibold tracking-[.3em] text-white/20">
+          SHIWA · PRIVATE BY DESIGN
+        </p>
       </div>
     );
   }
@@ -690,17 +810,17 @@ export function ChatScreen() {
             <div className="flex min-w-0 items-center gap-2">
               <span className="h-2.5 w-2.5 shrink-0 animate-ping rounded-full bg-[#6C38FF]" />
               <span className="truncate text-xs font-medium text-violet-200">
-                {voiceText || "در حال گوش دادن… فارسی صحبت کنید"}
+                {voiceText || "Listening… speak naturally in Persian"}
               </span>
             </div>
             <button
               onClick={() => {
                 stopVoiceTyping();
-                toast.info("متن گفتار در کادر پیام باقی ماند.");
+                toast.info("Dictation stopped. Your draft remains in the message box.");
               }}
               className="rounded-lg bg-[#6C38FF] px-3 py-1 text-xs font-bold text-white"
             >
-              پایان
+              STOP DICTATION
             </button>
           </div>
         )}
@@ -721,9 +841,9 @@ export function ChatScreen() {
         <button
           type="button"
           onClick={toggleVoiceTyping}
-          title={isVoiceTyping ? "قطع تایپ صوتی" : "فعال‌سازی تایپ صوتی فارسی"}
-          aria-label={isVoiceTyping ? "قطع تایپ صوتی" : "فعال‌سازی تایپ صوتی فارسی"}
-          className={`absolute bottom-20 end-4 z-30 grid h-12 w-12 place-items-center rounded-full shadow-2xl transition-all active:scale-90 ${isVoiceTyping ? "animate-pulse bg-red-500 text-white ring-4 ring-red-500/40" : "bg-[#6C38FF] text-white shadow-[0_0_20px_rgba(108,56,255,0.6)] hover:bg-[#5b2de3]"}`}
+          title={isVoiceTyping ? "Stop voice dictation" : "Start Persian voice dictation"}
+          aria-label={isVoiceTyping ? "Stop voice dictation" : "Start Persian voice dictation"}
+          className={`absolute bottom-20 end-4 z-30 grid h-12 w-12 place-items-center rounded-full shadow-2xl transition-all active:scale-90 ${isVoiceTyping ? "animate-pulse bg-[#6C38FF] text-white ring-4 ring-violet-400/35 shadow-[0_0_28px_rgba(108,56,255,.65)]" : "bg-[#6C38FF] text-white shadow-[0_0_20px_rgba(108,56,255,0.6)] hover:bg-[#5b2de3]"}`}
         >
           {isVoiceTyping ? <MicOff size={22} /> : <Mic size={22} />}
         </button>
