@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Chat UI lives in `src/components/chat/`; pure message/outbox/self-destruct/proxy logic lives in `src/lib/chat-state.ts` with tests in `src/test/` — keeps rules testable apart from UI.
+- The composer owns its own draft state and all transcript callbacks are stable — typing must never re-render the message list.
+- Messages are device-local (localStorage, text only) until a real backend is connected.
