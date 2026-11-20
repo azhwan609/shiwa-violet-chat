@@ -210,6 +210,8 @@ export function ChatScreen() {
   const [call, setCall] = useState<CallKind | null>(null);
   const { settings, update, style } = useChatSettings();
 
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const replyRef = useRef(replyTo);
   replyRef.current = replyTo;
   const timerRef = useRef(timer);
@@ -228,6 +230,49 @@ export function ChatScreen() {
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [proxyUnavailable, setProxyUnavailable] = useState(false);
 
+  const seenReceiptIdsRef = useRef(new Set<string>());
+  const pendingSeenReceiptIdsRef = useRef(new Set<string>());
+
+  const sendRoomBroadcast = useCallback(
+    async (event: string, payload: unknown, timeoutMs = 5_000) => {
+      const connection = roomChannelReadinessRef.current;
+      if (!connection || roomChannelRef.current !== connection.channel) return "unavailable";
+      const ready = await connection.gate.wait(timeoutMs);
+      if (!ready || roomChannelReadinessRef.current !== connection) return "unavailable";
+      try {
+        return await connection.channel.send({ type: "broadcast", event, payload });
+      } catch (error) {
+        console.warn(`Room ${event} broadcast failed`, error);
+        return "error";
+      }
+    },
+    [],
+  );
+
+  const acknowledgeSeen = useCallback(
+    async (messageId: string) => {
+      if (
+        seenReceiptIdsRef.current.has(messageId) ||
+        pendingSeenReceiptIdsRef.current.has(messageId)
+      ) {
+        return;
+      }
+      pendingSeenReceiptIdsRef.current.add(messageId);
+      try {
+        const ownDeviceId = deviceIdRef.current ?? "shiwa-device";
+        const status = await sendRoomBroadcast("read_receipt", {
+          messageId,
+          senderId: ownDeviceId,
+          status: "seen",
+        });
+        if (status === "ok") seenReceiptIdsRef.current.add(messageId);
+      } finally {
+        pendingSeenReceiptIdsRef.current.delete(messageId);
+      }
+    },
+    [sendRoomBroadcast],
+  );
+
   const activateRoom = useCallback(async (nextRoom: Room, currentUserId: string) => {
     setRoom(nextRoom);
     setStage("chat");
@@ -245,11 +290,9 @@ export function ChatScreen() {
     const remote = await Promise.all(
       (data as StoredMessage[]).map((row) => messageFromRow(row, currentUserId)),
     );
-    const byId = new Map<string, ChatMessage>();
-    [...local, ...remote].forEach((message) => byId.set(message.id, message));
     dispatch({
       type: "hydrate",
-      messages: [...byId.values()].sort((a, b) => a.createdAt - b.createdAt),
+      messages: chatReducer(local, { type: "hydrate", messages: remote }),
     });
   }, []);
 
@@ -360,6 +403,32 @@ export function ChatScreen() {
     const gate = new RealtimeReadinessGate();
     roomChannelRef.current = channel;
     roomChannelReadinessRef.current = { channel, gate };
+    const syncRecentMessages = async () => {
+      if (!userId || room.id.startsWith("local-pair-")) return;
+      const knownIds = new Set(messagesRef.current.map((message) => message.id));
+      try {
+        const { data, error } = await supabase
+          .from("messages")
+          .select("*")
+          .eq("room_id", room.id)
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (error || !data) {
+          if (error) console.warn("Could not sync recent room messages", error);
+          return;
+        }
+        const missingRows = (data as StoredMessage[]).filter(
+          (row) => !knownIds.has(row.client_id || row.id),
+        );
+        const missed = await Promise.all(missingRows.map((row) => messageFromRow(row, userId)));
+        for (const message of missed.sort((a, b) => a.createdAt - b.createdAt)) {
+          dispatch({ type: "enqueue", message });
+          if (message.from === "them") void acknowledgeSeen(message.id);
+        }
+      } catch (error) {
+        console.warn("Could not sync recent room messages", error);
+      }
+    };
     channel
       .on("broadcast", { event: "message" }, async ({ payload }) => {
         const incoming = payload as Partial<RoomMessagePayload>;
@@ -400,11 +469,7 @@ export function ChatScreen() {
             expiresAt: incoming.expiresAt,
           },
         });
-        void channel.send({
-          type: "broadcast",
-          event: "read_receipt",
-          payload: { messageId: incoming.id, senderId: ownDeviceId, status: "seen" },
-        });
+        void acknowledgeSeen(incoming.id);
       })
       .on("broadcast", { event: "read_receipt" }, ({ payload }) => {
         const receipt = payload as { messageId?: string; senderId?: string; status?: string };
@@ -432,6 +497,7 @@ export function ChatScreen() {
       .subscribe((status) => {
         gate.update(status);
         if (status === "SUBSCRIBED") {
+          void syncRecentMessages();
           if (outgoingTypingRef.current) {
             void channel.send({
               type: "broadcast",
@@ -461,20 +527,7 @@ export function ChatScreen() {
       if (roomChannelRef.current === channel) roomChannelRef.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [room]);
-
-  const sendRoomBroadcast = useCallback(async (event: string, payload: unknown) => {
-    const connection = roomChannelReadinessRef.current;
-    if (!connection || roomChannelRef.current !== connection.channel) return "unavailable";
-    const ready = await connection.gate.wait(5_000);
-    if (!ready || roomChannelReadinessRef.current !== connection) return "unavailable";
-    try {
-      return await connection.channel.send({ type: "broadcast", event, payload });
-    } catch (error) {
-      console.warn(`Room ${event} broadcast failed`, error);
-      return "error";
-    }
-  }, []);
+  }, [acknowledgeSeen, room, userId]);
 
   const handleTypingDraft = useCallback(
     (draft: string) => {
@@ -484,19 +537,19 @@ export function ChatScreen() {
         if (!outgoingTypingRef.current || now - lastTypingSignalAtRef.current >= 1_000) {
           outgoingTypingRef.current = true;
           lastTypingSignalAtRef.current = now;
-          void sendRoomBroadcast("typing", { senderId: ownDeviceId, typing: true });
+          void sendRoomBroadcast("typing", { senderId: ownDeviceId, typing: true }, 0);
         }
       }
       if (outgoingTypingTimeoutRef.current) clearTimeout(outgoingTypingTimeoutRef.current);
       if (!draft.trim()) {
         outgoingTypingRef.current = false;
         lastTypingSignalAtRef.current = 0;
-        void sendRoomBroadcast("typing", { senderId: ownDeviceId, typing: false });
+        void sendRoomBroadcast("typing", { senderId: ownDeviceId, typing: false }, 0);
         return;
       }
       outgoingTypingTimeoutRef.current = setTimeout(() => {
         outgoingTypingRef.current = false;
-        void sendRoomBroadcast("typing", { senderId: ownDeviceId, typing: false });
+        void sendRoomBroadcast("typing", { senderId: ownDeviceId, typing: false }, 0);
       }, 2_000);
     },
     [sendRoomBroadcast],
@@ -513,16 +566,17 @@ export function ChatScreen() {
         (payload) => {
           const row = payload.new as StoredMessage;
           if (row.sender_id === userId) return;
-          void messageFromRow(row, userId).then((message) =>
-            dispatch({ type: "enqueue", message }),
-          );
+          void messageFromRow(row, userId).then((message) => {
+            dispatch({ type: "enqueue", message });
+            if (message.from === "them") void acknowledgeSeen(message.id);
+          });
         },
       )
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [room, userId]);
+  }, [acknowledgeSeen, room, userId]);
 
   useEffect(() => {
     const localMessages = readLocalMessages();

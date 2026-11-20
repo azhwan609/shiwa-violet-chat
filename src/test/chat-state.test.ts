@@ -23,6 +23,27 @@ describe("outbox", () => {
       1,
     );
   });
+  it("keeps messages received while the initial history is still loading", () => {
+    const live = chatReducer([], {
+      type: "enqueue",
+      message: msg({ id: "live", from: "them", status: "sent", createdAt: 2_000 }),
+    });
+
+    const hydrated = chatReducer(live, {
+      type: "hydrate",
+      messages: [msg({ id: "history", status: "sent", createdAt: 1_000 })],
+    });
+
+    expect(hydrated.map((message) => message.id)).toEqual(["history", "live"]);
+  });
+  it("keeps a seen receipt when history sync returns the same message as sent", () => {
+    const hydrated = chatReducer([msg({ status: "seen" })], {
+      type: "hydrate",
+      messages: [msg({ status: "sent" })],
+    });
+
+    expect(hydrated[0]?.status).toBe("seen");
+  });
   it("keeps seen receipts when a late persistence acknowledgement arrives", () => {
     const seen = chatReducer([msg({ status: "seen" })], { type: "delivered", id: "a" });
     expect(seen[0]?.status).toBe("seen");

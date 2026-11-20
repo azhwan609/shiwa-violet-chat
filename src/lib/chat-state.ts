@@ -28,10 +28,31 @@ export type ChatAction =
   | { type: "failed"; id: string }
   | { type: "expire"; now: number };
 
+const messageStatusRank: Record<MessageStatus, number> = {
+  queued: 0,
+  failed: 0,
+  sent: 1,
+  seen: 2,
+};
+
 export function chatReducer(state: ChatMessage[], action: ChatAction): ChatMessage[] {
   switch (action.type) {
-    case "hydrate":
-      return action.messages;
+    case "hydrate": {
+      const messagesById = new Map(state.map((message) => [message.id, message]));
+      for (const incoming of action.messages) {
+        const current = messagesById.get(incoming.id);
+        if (!current) {
+          messagesById.set(incoming.id, incoming);
+          continue;
+        }
+        const status =
+          messageStatusRank[current.status] > messageStatusRank[incoming.status]
+            ? current.status
+            : incoming.status;
+        messagesById.set(incoming.id, { ...current, ...incoming, status });
+      }
+      return [...messagesById.values()].sort((a, b) => a.createdAt - b.createdAt);
+    }
     case "enqueue":
       if (state.some((message) => message.id === action.message.id)) return state;
       return [...state, action.message];
