@@ -10,6 +10,7 @@ import {
   type ChatMessage,
   type ReplyRef,
 } from "@/lib/chat-state";
+import { createPhotoThumbnail, requestShiwaRelay, retryBackoffMs } from "@/lib/shiwa.functions";
 import { RealtimeReadinessGate } from "@/lib/realtime-readiness";
 import { CallOverlay, type CallKind } from "./CallOverlay";
 import { ChatHeader } from "./ChatHeader";
@@ -95,6 +96,7 @@ type RoomMessagePayload = {
   kind: "text" | "image";
   text?: string;
   mediaPath?: string;
+  thumbnail?: string;
   fileName?: string;
   createdAt: number;
   expiresAt?: number;
@@ -448,22 +450,14 @@ export function ChatScreen() {
           typeof incoming.createdAt !== "number" ||
           incoming.senderId === ownDeviceId ||
           (incoming.kind === "text" && typeof incoming.text !== "string") ||
-          (incoming.kind === "image" && typeof incoming.mediaPath !== "string")
+          (incoming.kind === "image" &&
+            typeof incoming.mediaPath !== "string" &&
+            !(
+              typeof incoming.thumbnail === "string" && incoming.thumbnail.startsWith("data:image/")
+            ))
         )
           return;
-        let mediaUrl: string | undefined;
-        if (incoming.kind === "image" && incoming.mediaPath) {
-          const { data, error } = await supabase.storage
-            .from("chat-media")
-            .createSignedUrl(incoming.mediaPath, 86_400);
-          if (error || !data?.signedUrl) {
-            toast.error(
-              "A partner photo arrived but could not be opened. Check chat-media access.",
-            );
-            return;
-          }
-          mediaUrl = data.signedUrl;
-        }
+        const mediaUrl = incoming.kind === "image" ? incoming.thumbnail : undefined;
         dispatch({
           type: "enqueue",
           message: {
@@ -478,7 +472,38 @@ export function ChatScreen() {
             expiresAt: incoming.expiresAt,
           },
         });
+        if (incoming.kind === "image" && incoming.mediaPath) {
+          void supabase.storage
+            .from("chat-media")
+            .createSignedUrl(incoming.mediaPath, 86_400)
+            .then(({ data, error }) => {
+              if (error || !data?.signedUrl) {
+                if (!incoming.thumbnail) {
+                  toast.error(
+                    "A partner photo arrived but could not be opened. Check media access.",
+                  );
+                }
+                return;
+              }
+              dispatch({ type: "patch", id: incoming.id!, patch: { mediaUrl: data.signedUrl } });
+            });
+        }
         void acknowledgeSeen(incoming.id);
+      })
+      .on("broadcast", { event: "media_ready" }, async ({ payload }) => {
+        const ready = payload as { id?: string; senderId?: string; mediaPath?: string };
+        if (
+          ready.senderId === ownDeviceId ||
+          typeof ready.id !== "string" ||
+          typeof ready.mediaPath !== "string"
+        )
+          return;
+        const { data, error } = await supabase.storage
+          .from("chat-media")
+          .createSignedUrl(ready.mediaPath, 86_400);
+        if (!error && data?.signedUrl) {
+          dispatch({ type: "patch", id: ready.id, patch: { mediaUrl: data.signedUrl } });
+        }
       })
       .on("broadcast", { event: "read_receipt" }, ({ payload }) => {
         const receipt = payload as { messageId?: string; senderId?: string; status?: string };
@@ -592,20 +617,27 @@ export function ChatScreen() {
     if (!relayMode || !room || !userId || room.id.startsWith("local-pair-")) return;
     let active = true;
     let busy = false;
+    let timer: number | undefined;
     const poll = async () => {
-      if (!active || busy) return;
+      if (!active) return;
+      if (busy) {
+        timer = window.setTimeout(() => void poll(), 1_000);
+        return;
+      }
       busy = true;
       try {
-        const { data, error } = await supabase
-          .from("messages")
-          .select("*")
-          .eq("room_id", room.id)
-          .order("created_at", { ascending: false })
-          .limit(100);
-        if (!error && data) {
+        const { data: auth } = await supabase.auth.getSession();
+        if (!auth.session?.access_token) throw new Error("Sign in to use HTTP relay sync.");
+        const result = await requestShiwaRelay<{ messages: StoredMessage[] }>(
+          auth.session.access_token,
+          { action: "poll", roomId: room.id },
+          AbortSignal.timeout(16_000),
+        );
+        if (!active) return;
+        if (result.messages) {
           const known = new Set(messagesRef.current.map((message) => message.id));
           const fresh = await Promise.all(
-            (data as StoredMessage[])
+            result.messages
               .filter((row) => !known.has(row.client_id || row.id))
               .map((row) => messageFromRow(row, userId)),
           );
@@ -614,15 +646,20 @@ export function ChatScreen() {
             if (message.from === "them") void acknowledgeSeen(message.id);
           }
         }
+      } catch (error) {
+        console.warn("HTTP relay sync failed", error);
       } finally {
         busy = false;
+        if (active) {
+          const delay = document.visibilityState === "visible" ? 1_500 : 15_000;
+          timer = window.setTimeout(() => void poll(), delay);
+        }
       }
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), 1_500);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [acknowledgeSeen, relayMode, room, userId]);
 
@@ -915,7 +952,8 @@ export function ChatScreen() {
       }, 12_000);
 
       void (async () => {
-        for (let attempt = 0; attempt < 3; attempt += 1) {
+        // The client ID remains stable across retries and is also used as the DB idempotency key.
+        for (let attempt = 0; attempt < 4; attempt += 1) {
           const status = await sendRoomBroadcast("message", payload);
           if (status === "ok") {
             broadcastAccepted = true;
@@ -931,50 +969,56 @@ export function ChatScreen() {
             }
             return;
           }
-          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 200));
+          if (attempt < 3) {
+            await new Promise((resolve) => setTimeout(resolve, retryBackoffMs(attempt)));
+          }
         }
       })();
 
       // Local invite rooms rely on Broadcast only; signed-in rooms also persist to Supabase.
       if (!userId || room.id.startsWith("local-pair-")) return;
-      void supabase
-        .from("messages")
-        .insert({
+      const persistMessage = async () => {
+        if (relayMode) {
+          const { data: auth } = await supabase.auth.getSession();
+          if (!auth.session?.access_token) throw new Error("Your session has expired.");
+          await requestShiwaRelay(auth.session.access_token, {
+            action: "send-text",
+            roomId: room.id,
+            clientId,
+            text,
+            ...(expiresAt === undefined ? {} : { expiresAt }),
+          });
+          return;
+        }
+        const { error } = await supabase.from("messages").insert({
           room_id: room.id,
           sender_id: userId,
           client_id: clientId,
           kind: "text",
           body: text,
           expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
-        })
-        .then(
-          ({ error }) => {
-            if (error) {
-              console.warn("Message persistence failed after live send", error);
-              if (!broadcastAccepted) {
-                dispatch({ type: "failed", id: clientId });
-                clearTimeout(timeout);
-                toast.error("Message could not be saved or delivered.");
-              } else {
-                toast.error("Sent live, but could not be saved to message history.");
-              }
-              return;
-            }
-            persisted = true;
-            dispatch({ type: "delivered", id: clientId });
+        });
+        if (error) throw error;
+      };
+      void persistMessage().then(
+        () => {
+          persisted = true;
+          dispatch({ type: "delivered", id: clientId });
+          clearTimeout(timeout);
+        },
+        (error: unknown) => {
+          console.warn("Message persistence failed", error);
+          if (!broadcastAccepted) {
+            dispatch({ type: "failed", id: clientId });
             clearTimeout(timeout);
-          },
-          (error: unknown) => {
-            console.warn("Message persistence request failed", error);
-            if (!broadcastAccepted) {
-              dispatch({ type: "failed", id: clientId });
-              clearTimeout(timeout);
-              toast.error("Message could not be saved or delivered.");
-            }
-          },
-        );
+            toast.error("Message could not be saved or delivered.");
+          } else {
+            toast.error("Sent live, but could not be saved to message history.");
+          }
+        },
+      );
     },
-    [enqueue, room, sendRoomBroadcast, userId],
+    [enqueue, relayMode, room, sendRoomBroadcast, userId],
   );
 
   const onSendImage = useCallback(
@@ -1012,9 +1056,23 @@ export function ChatScreen() {
         const blob = new Blob([bytes], { type: mimeType });
         const extension = mimeType.split("/")[1]?.replace("jpeg", "jpg") || "jpg";
         const mediaPath = `${room.id}/${clientId}.${extension}`;
-        const { error: uploadError } = await supabase.storage
+        const thumbnail = await createPhotoThumbnail(dataUrl);
+        const uploadPromise = supabase.storage
           .from("chat-media")
           .upload(mediaPath, blob, { contentType: mimeType, upsert: false });
+        const senderId = deviceIdRef.current ?? "shiwa-device";
+        const previewPayload: RoomMessagePayload = {
+          id: clientId,
+          senderId,
+          kind: "image",
+          thumbnail,
+          fileName: `photo.${extension}`,
+          createdAt,
+          ...(caption ? { text: caption } : {}),
+          ...(expiresAt === undefined ? {} : { expiresAt }),
+        };
+        const previewStatus = await sendRoomBroadcast("message", previewPayload);
+        const { error: uploadError } = await uploadPromise;
         if (uploadError) throw uploadError;
         const { data: signed, error: signError } = await supabase.storage
           .from("chat-media")
@@ -1022,29 +1080,21 @@ export function ChatScreen() {
         if (signError || !signed?.signedUrl)
           throw signError ?? new Error("Could not create photo access URL.");
         dispatch({ type: "patch", id: clientId, patch: { mediaUrl: signed.signedUrl } });
-        const payload: RoomMessagePayload = {
-          id: clientId,
-          senderId: deviceIdRef.current ?? "shiwa-device",
-          kind: "image",
-          mediaPath,
-          fileName: `photo.${extension}`,
-          createdAt,
-          ...(caption ? { text: caption } : {}),
-          ...(expiresAt === undefined ? {} : { expiresAt }),
-        };
-        const broadcastStatus = await sendRoomBroadcast("message", payload);
-        if (broadcastStatus !== "ok") throw new Error("Room broadcast was not acknowledged.");
-        const { error: saveError } = await supabase.from("messages").insert({
-          room_id: room.id,
-          sender_id: userId,
-          client_id: clientId,
-          kind: "image",
-          body: caption || null,
-          media_path: mediaPath,
-          file_name: `photo.${extension}`,
-          expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
-        });
-        if (saveError) console.warn("Photo sent live but not saved to history", saveError);
+        const [readyStatus, saved] = await Promise.all([
+          sendRoomBroadcast("media_ready", { id: clientId, senderId, mediaPath }),
+          supabase.from("messages").insert({
+            room_id: room.id,
+            sender_id: userId,
+            client_id: clientId,
+            kind: "image",
+            body: caption || null,
+            media_path: mediaPath,
+            file_name: `photo.${extension}`,
+            expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
+          }),
+        ]);
+        if (saved.error && readyStatus !== "ok" && previewStatus !== "ok") throw saved.error;
+        if (saved.error) console.warn("Photo sent live but not saved to history", saved.error);
         dispatch({ type: "delivered", id: clientId });
       } catch (error) {
         console.error("Photo delivery failed", error);
@@ -1079,12 +1129,16 @@ export function ChatScreen() {
   const onProxyToggle = useCallback(() => {
     if (relayMode) {
       setRelayMode(false);
-      toast.info("DIRECT CONNECTION enabled.");
+      toast.info("Direct connection enabled.");
+      return;
+    }
+    if (!userId || !room || room.id.startsWith("local-pair-")) {
+      toast.error("App HTTP relay requires a signed-in, paired room.");
       return;
     }
     setRelayMode(true);
-    toast.success("RELAY MODE enabled · HTTP sync fallback is active.");
-  }, [relayMode]);
+    toast.success("App HTTP relay enabled · messages sync through this app's server.");
+  }, [relayMode, room, userId]);
 
   if (stage === "intro") {
     return <IntroVideo onSkip={() => setStage("invite")} />;

@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { ShieldCheck } from "lucide-react";
+import { Network, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Contact } from "./contact";
 import { BackIcon, GearIcon, PhoneIcon, VideoIcon } from "./icons";
@@ -39,15 +39,6 @@ export const ChatHeader = memo(function ChatHeader({
         />
         <div className="flex-1" />
         <div className="flex items-center gap-[6px]">
-          <span
-            role="status"
-            aria-label={relayMode ? "HTTP relay mode active" : "Direct connection"}
-            title={relayMode ? "HTTP relay mode · adaptive sync" : "Direct connection"}
-            className="me-1 inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-1 text-[8px] font-bold tracking-[.12em] text-muted-foreground"
-          >
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-            {relayMode ? "RELAY" : "DIRECT"}
-          </span>
           <button type="button" aria-label="Voice call" onClick={onCall} className={iconBtn}>
             <PhoneIcon size={26} />
           </button>
@@ -59,18 +50,27 @@ export const ChatHeader = memo(function ChatHeader({
           </button>
           <button
             type="button"
-            aria-label={relayMode ? "HTTP relay mode active" : "Enable HTTP relay fallback"}
+            aria-label={relayMode ? "Disable app HTTP relay sync" : "Enable app HTTP relay sync"}
             aria-pressed={relayMode}
-            title={relayMode ? "RELAY · adaptive HTTP sync" : "DIRECT · tap for relay mode"}
+            title={
+              relayMode
+                ? "App HTTP relay sync · not a device VPN"
+                : "Direct mode · enable app HTTP relay sync"
+            }
             onClick={onProxyToggle}
             className={cn(
-              "grid h-8 w-8 shrink-0 place-items-center rounded-full border text-[9px] font-black tracking-[.08em] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-90",
+              "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-[8px] font-black tracking-[.06em] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-90",
               relayMode
-                ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,.28)]"
-                : "border-white/10 bg-white/[.03] text-muted-foreground",
+                ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,.28)]"
+                : "border-white/10 bg-white/[.03] text-muted-foreground hover:border-violet-300/40 hover:text-violet-200",
             )}
           >
-            <ShieldCheck size={17} strokeWidth={2.1} aria-hidden="true" />
+            {relayMode ? (
+              <Network size={15} strokeWidth={2} aria-hidden="true" />
+            ) : (
+              <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
+            )}
+            VPN
           </button>
         </div>
       </div>

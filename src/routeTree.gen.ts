@@ -10,33 +10,43 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiShiwaRelayRouteImport } from './routes/api/shiwa/relay'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiShiwaRelayRoute = ApiShiwaRelayRouteImport.update({
+  id: '/api/shiwa/relay',
+  path: '/api/shiwa/relay',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/shiwa/relay': typeof ApiShiwaRelayRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/shiwa/relay': typeof ApiShiwaRelayRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/shiwa/relay': typeof ApiShiwaRelayRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/api/shiwa/relay'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/api/shiwa/relay'
+  id: '__root__' | '/' | '/api/shiwa/relay'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiShiwaRelayRoute: typeof ApiShiwaRelayRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +58,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/shiwa/relay': {
+      id: '/api/shiwa/relay'
+      path: '/api/shiwa/relay'
+      fullPath: '/api/shiwa/relay'
+      preLoaderRoute: typeof ApiShiwaRelayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiShiwaRelayRoute: ApiShiwaRelayRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

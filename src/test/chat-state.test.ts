@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chatReducer, expiryFor, type ChatMessage } from "@/lib/chat-state";
+import { retryBackoffMs } from "@/lib/shiwa.functions";
 
 const msg = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   id: "a",
@@ -58,5 +59,17 @@ describe("self-destruct timer", () => {
   });
   it("never expires messages when the timer is off", () => {
     expect(expiryFor(1000, 0)).toBeUndefined();
+  });
+});
+
+describe("outbox retry timing", () => {
+  it("uses capped exponential backoff", () => {
+    expect([0, 1, 2, 3, 4].map((attempt) => retryBackoffMs(attempt))).toEqual([
+      350, 700, 1_400, 2_800, 5_000,
+    ]);
+  });
+
+  it("treats negative attempt values as the first attempt", () => {
+    expect(retryBackoffMs(-1)).toBe(350);
   });
 });

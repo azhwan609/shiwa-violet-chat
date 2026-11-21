@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -27,9 +28,11 @@ use the editor.
   `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
+
 <!-- LOVABLE:END -->
 
 ## Project rules
-- Chat UI lives in `src/components/chat/`; pure message/outbox/self-destruct/proxy logic lives in `src/lib/chat-state.ts` with tests in `src/test/` — keeps rules testable apart from UI.
+
+- Chat UI lives in `src/components/chat/`; pure message/outbox/self-destruct rules live in `src/lib/chat-state.ts`, HTTP relay/media helpers live in `src/lib/shiwa.functions.ts`, and relay endpoints live in `src/routes/api/shiwa/`.
 - The composer owns its own draft state and all transcript callbacks are stable — typing must never re-render the message list.
-- Messages are device-local (localStorage, text only) until a real backend is connected.
+- Authenticated rooms persist messages through Supabase; local-only rooms are not durable and their text cache is device-local. The app HTTP relay is a same-origin fallback, not an OS-level VPN tunnel; preserve room-membership validation and never expose the service-role key to browser code.

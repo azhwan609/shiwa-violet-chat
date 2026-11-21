@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Sparkles } from "lucide-react";
 
 type Props = { onSkip: () => void };
@@ -7,14 +7,19 @@ const INTRO_SEEN_KEY = "shiwa.intro.seen.v2";
 
 export function IntroVideo({ onSkip }: Props) {
   const [videoFailed, setVideoFailed] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const leavingRef = useRef(false);
 
   const finish = useCallback(() => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    setLeaving(true);
     try {
       localStorage.setItem(INTRO_SEEN_KEY, "1");
     } catch {
       /* Private browsing may deny storage; navigation still works. */
     }
-    onSkip();
+    window.setTimeout(onSkip, 180);
   }, [onSkip]);
 
   useEffect(() => {
@@ -23,7 +28,9 @@ export function IntroVideo({ onSkip }: Props) {
   }, [finish]);
 
   return (
-    <main className="relative flex h-[100svh] min-h-[520px] w-full items-center justify-center overflow-hidden bg-black text-white">
+    <main
+      className={`relative flex h-[100svh] min-h-[520px] w-full items-center justify-center overflow-hidden bg-black text-white transition-[opacity,transform] duration-200 ease-out ${leaving ? "scale-[1.015] opacity-0" : "scale-100 opacity-100"}`}
+    >
       {!videoFailed && (
         <video
           autoPlay
@@ -47,6 +54,7 @@ export function IntroVideo({ onSkip }: Props) {
         </div>
         <button
           type="button"
+          aria-label="Skip introduction / رد کردن"
           onClick={finish}
           className="rounded-full border border-white/20 bg-black/35 px-4 py-2 text-[10px] font-bold tracking-[.12em] text-white/85 shadow-lg backdrop-blur-xl transition hover:border-violet-300/60 hover:bg-violet-500/20 active:scale-95"
         >
