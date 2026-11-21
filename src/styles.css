@@ -126,7 +126,7 @@
 
   /* Typography (chat font + size are user-adjustable in Settings) */
   --chat-font: "Vazirmatn";
-  --chat-size: 16px;
+  --chat-size: 17px;
 }
 
 @layer base {

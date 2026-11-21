@@ -48,12 +48,12 @@ export const Composer = memo(function Composer(p: Props) {
   const chunks = useRef<Blob[]>([]);
   const cancelled = useRef(false);
 
-  // Auto-grow up to ~5 lines.
+  // Auto-grow up to ~7 lines without re-rendering the transcript.
   useEffect(() => {
     const el = input.current;
     if (!el) return;
     el.style.height = "0px";
-    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [text]);
 
   // Keep the draft owned here; replace only the current speech segment as interim results evolve.
@@ -205,7 +205,7 @@ export const Composer = memo(function Composer(p: Props) {
           </button>
         </div>
       ) : (
-        <div className="flex min-h-[42px] items-end rounded-[21px] bg-composer ps-4 pe-[7px]">
+        <div className="flex min-h-[50px] items-end rounded-[24px] bg-composer ps-4 pe-[7px] shadow-[inset_0_1px_0_rgba(255,255,255,.03)]">
           <textarea
             ref={input}
             rows={1}
@@ -218,9 +218,9 @@ export const Composer = memo(function Composer(p: Props) {
             onKeyDown={onKey}
             placeholder="Message"
             aria-label="Message"
-            className="scrollbar-none max-h-[132px] min-w-0 flex-1 resize-none bg-transparent py-[9px] text-[17px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+            className="scrollbar-none max-h-[180px] min-w-0 flex-1 resize-none transform-gpu bg-transparent py-3 text-[17px] leading-7 text-foreground outline-none placeholder:text-muted-foreground"
           />
-          <div className="flex h-[42px] shrink-0 items-center gap-[14px] ps-2">
+          <div className="flex h-[50px] shrink-0 items-center gap-[12px] ps-2">
             <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
               <PopoverTrigger asChild>
                 <button

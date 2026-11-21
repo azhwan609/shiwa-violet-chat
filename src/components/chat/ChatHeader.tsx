@@ -1,11 +1,12 @@
 import { memo } from "react";
+import { ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Contact } from "./contact";
 import { BackIcon, GearIcon, PhoneIcon, VideoIcon } from "./icons";
 
 type Props = {
   contact: Contact;
-  proxyUnavailable: boolean;
+  relayMode: boolean;
   onBack: () => void;
   onCall: () => void;
   onVideo: () => void;
@@ -18,7 +19,7 @@ const iconBtn =
 
 export const ChatHeader = memo(function ChatHeader({
   contact,
-  proxyUnavailable,
+  relayMode,
   onBack,
   onCall,
   onVideo,
@@ -40,12 +41,12 @@ export const ChatHeader = memo(function ChatHeader({
         <div className="flex items-center gap-[6px]">
           <span
             role="status"
-            aria-label="Direct connection; VPN or proxy relay is not configured"
-            title="Direct connection · VPN/proxy relay is not configured"
+            aria-label={relayMode ? "HTTP relay mode active" : "Direct connection"}
+            title={relayMode ? "HTTP relay mode · adaptive sync" : "Direct connection"}
             className="me-1 inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-1 text-[8px] font-bold tracking-[.12em] text-muted-foreground"
           >
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-            DIRECT
+            {relayMode ? "RELAY" : "DIRECT"}
           </span>
           <button type="button" aria-label="Voice call" onClick={onCall} className={iconBtn}>
             <PhoneIcon size={26} />
@@ -58,26 +59,18 @@ export const ChatHeader = memo(function ChatHeader({
           </button>
           <button
             type="button"
-            aria-label={
-              proxyUnavailable
-                ? "VPN relay unavailable; traffic is using a direct connection"
-                : "Direct connection; VPN relay is not configured"
-            }
-            aria-pressed={proxyUnavailable}
-            title={
-              proxyUnavailable
-                ? "RELAY UNAVAILABLE · traffic remains direct"
-                : "DIRECT · no VPN/proxy relay is configured"
-            }
+            aria-label={relayMode ? "HTTP relay mode active" : "Enable HTTP relay fallback"}
+            aria-pressed={relayMode}
+            title={relayMode ? "RELAY · adaptive HTTP sync" : "DIRECT · tap for relay mode"}
             onClick={onProxyToggle}
             className={cn(
-              "grid h-9 w-9 shrink-0 place-items-center rounded-full border text-[9px] font-black tracking-[.08em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-90",
-              proxyUnavailable
-                ? "border-amber-400/40 bg-amber-400/10 text-amber-300"
+              "grid h-8 w-8 shrink-0 place-items-center rounded-full border text-[9px] font-black tracking-[.08em] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-90",
+              relayMode
+                ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,.28)]"
                 : "border-white/10 bg-white/[.03] text-muted-foreground",
             )}
           >
-            VPN
+            <ShieldCheck size={17} strokeWidth={2.1} aria-hidden="true" />
           </button>
         </div>
       </div>

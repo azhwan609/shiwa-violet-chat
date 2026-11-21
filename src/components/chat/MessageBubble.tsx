@@ -140,7 +140,10 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
             ) : message.status === "failed" ? (
               <AlertCircle size={12} aria-label="Failed" />
             ) : message.status === "seen" ? (
-              <CheckCheck size={13} aria-label="Seen" />
+              <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-300 drop-shadow-[0_0_5px_rgba(16,185,129,.65)]">
+                <CheckCheck size={13} aria-label="Seen" />
+                <span className="text-[9px]">Seen</span>
+              </span>
             ) : (
               <Check size={13} aria-label="Sent" />
             ))}

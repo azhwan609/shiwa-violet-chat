@@ -23,6 +23,7 @@ export type ChatMessage = {
 export type ChatAction =
   | { type: "hydrate"; messages: ChatMessage[] }
   | { type: "enqueue"; message: ChatMessage }
+  | { type: "patch"; id: string; patch: Partial<ChatMessage> }
   | { type: "delivered"; id: string }
   | { type: "seen"; id: string }
   | { type: "failed"; id: string }
@@ -56,6 +57,10 @@ export function chatReducer(state: ChatMessage[], action: ChatAction): ChatMessa
     case "enqueue":
       if (state.some((message) => message.id === action.message.id)) return state;
       return [...state, action.message];
+    case "patch":
+      return state.map((message) =>
+        message.id === action.id ? { ...message, ...action.patch } : message,
+      );
     case "delivered":
       return state.map((m) =>
         m.id === action.id && m.status !== "seen" ? { ...m, status: "sent" } : m,

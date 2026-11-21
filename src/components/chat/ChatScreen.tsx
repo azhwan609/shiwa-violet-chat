@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { ArrowRight, Check, Copy, RotateCcw, Share2, Sparkles } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -17,6 +16,8 @@ import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { SettingsDialog } from "./SettingsDialog";
+import { IntroVideo, INTRO_SEEN_KEY } from "./IntroVideo";
+import { InviteScreen } from "./InviteScreen";
 import { SHIWA } from "./contact";
 import { useChatSettings } from "./useChatSettings";
 
@@ -228,7 +229,7 @@ export function ChatScreen() {
   const outgoingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const incomingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [partnerTyping, setPartnerTyping] = useState(false);
-  const [proxyUnavailable, setProxyUnavailable] = useState(false);
+  const [relayMode, setRelayMode] = useState(false);
 
   const seenReceiptIdsRef = useRef(new Set<string>());
   const pendingSeenReceiptIdsRef = useRef(new Set<string>());
@@ -294,6 +295,14 @@ export function ChatScreen() {
       type: "hydrate",
       messages: chatReducer(local, { type: "hydrate", messages: remote }),
     });
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(INTRO_SEEN_KEY) === "1") setStage("invite");
+    } catch {
+      /* Keep the intro when storage is unavailable. */
+    }
   }, []);
 
   // The local key is ready immediately; an existing authenticated session may optionally upgrade it.
@@ -577,6 +586,45 @@ export function ChatScreen() {
       void supabase.removeChannel(channel);
     };
   }, [acknowledgeSeen, room, userId]);
+
+  // Restricted networks can sever Realtime WebSockets; REST polling keeps the room usable.
+  useEffect(() => {
+    if (!relayMode || !room || !userId || room.id.startsWith("local-pair-")) return;
+    let active = true;
+    let busy = false;
+    const poll = async () => {
+      if (!active || busy) return;
+      busy = true;
+      try {
+        const { data, error } = await supabase
+          .from("messages")
+          .select("*")
+          .eq("room_id", room.id)
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (!error && data) {
+          const known = new Set(messagesRef.current.map((message) => message.id));
+          const fresh = await Promise.all(
+            (data as StoredMessage[])
+              .filter((row) => !known.has(row.client_id || row.id))
+              .map((row) => messageFromRow(row, userId)),
+          );
+          for (const message of fresh.sort((a, b) => a.createdAt - b.createdAt)) {
+            dispatch({ type: "enqueue", message });
+            if (message.from === "them") void acknowledgeSeen(message.id);
+          }
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 1_500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [acknowledgeSeen, relayMode, room, userId]);
 
   useEffect(() => {
     const localMessages = readLocalMessages();
@@ -940,6 +988,22 @@ export function ChatScreen() {
       const clientId = newId();
       const createdAt = Date.now();
       const expiresAt = expiryFor(createdAt, timerRef.current);
+      const replyToValue = replyRef.current ?? undefined;
+      dispatch({
+        type: "enqueue",
+        message: {
+          id: clientId,
+          from: "me",
+          kind: "image",
+          mediaUrl: dataUrl,
+          text: caption || undefined,
+          createdAt,
+          status: "queued",
+          replyTo: replyToValue,
+          expiresAt,
+        },
+      });
+      setReplyTo(null);
       try {
         const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
         if (!match?.[1] || !match[2]) throw new Error("Invalid photo data.");
@@ -950,31 +1014,14 @@ export function ChatScreen() {
         const mediaPath = `${room.id}/${clientId}.${extension}`;
         const { error: uploadError } = await supabase.storage
           .from("chat-media")
-          .upload(mediaPath, blob, {
-            contentType: mimeType,
-            upsert: false,
-          });
+          .upload(mediaPath, blob, { contentType: mimeType, upsert: false });
         if (uploadError) throw uploadError;
         const { data: signed, error: signError } = await supabase.storage
           .from("chat-media")
           .createSignedUrl(mediaPath, 86_400);
         if (signError || !signed?.signedUrl)
           throw signError ?? new Error("Could not create photo access URL.");
-        dispatch({
-          type: "enqueue",
-          message: {
-            id: clientId,
-            from: "me",
-            kind: "image",
-            mediaUrl: signed.signedUrl,
-            text: caption || undefined,
-            createdAt,
-            status: "queued",
-            replyTo: replyRef.current ?? undefined,
-            expiresAt,
-          },
-        });
-        setReplyTo(null);
+        dispatch({ type: "patch", id: clientId, patch: { mediaUrl: signed.signedUrl } });
         const payload: RoomMessagePayload = {
           id: clientId,
           senderId: deviceIdRef.current ?? "shiwa-device",
@@ -997,19 +1044,12 @@ export function ChatScreen() {
           file_name: `photo.${extension}`,
           expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
         });
-        if (saveError) {
-          console.warn("Photo sent live but not saved to history", saveError);
-          dispatch({ type: "delivered", id: clientId });
-          toast.error("Photo sent, but could not be saved to message history.");
-          return;
-        }
+        if (saveError) console.warn("Photo sent live but not saved to history", saveError);
         dispatch({ type: "delivered", id: clientId });
       } catch (error) {
         console.error("Photo delivery failed", error);
         dispatch({ type: "failed", id: clientId });
-        toast.error(
-          "Photo could not be shared. Check sign-in, paired-room access, and the chat-media bucket.",
-        );
+        toast.error("Photo could not be shared. Check connection and media access.");
       }
     },
     [room, userId, sendRoomBroadcast],
@@ -1037,270 +1077,37 @@ export function ChatScreen() {
   const onVideo = useCallback(() => setCall("video"), []);
   const onSettings = useCallback(() => setSettingsOpen(true), []);
   const onProxyToggle = useCallback(() => {
-    if (proxyUnavailable) {
-      setProxyUnavailable(false);
-      toast.info("DIRECT CONNECTION · relay remains unconfigured.");
+    if (relayMode) {
+      setRelayMode(false);
+      toast.info("DIRECT CONNECTION enabled.");
       return;
     }
-    setProxyUnavailable(true);
-    toast.error("PROXY UNAVAILABLE · no HTTPS/WSS relay is configured; traffic stays direct.");
-  }, [proxyUnavailable]);
+    setRelayMode(true);
+    toast.success("RELAY MODE enabled · HTTP sync fallback is active.");
+  }, [relayMode]);
 
   if (stage === "intro") {
-    return (
-      <div className="shiwa-intro relative flex h-[100svh] min-h-[520px] w-full flex-col items-center justify-between overflow-hidden bg-black px-6 py-7 text-white">
-        <style>{`
-          @keyframes shiwa-drift { from { transform: translate3d(-2%, -1%, 0) scale(1); } to { transform: translate3d(2%, 2%, 0) scale(1.12); } }
-          @keyframes shiwa-orbit { to { transform: rotate(360deg); } }
-          @keyframes shiwa-pulse { 0%,100% { opacity:.25; transform:scale(.92); } 50% { opacity:.72; transform:scale(1.06); } }
-          @keyframes shiwa-scan { 0% { transform:translateY(-30vh); opacity:0; } 20%,80% { opacity:.6; } 100% { transform:translateY(110vh); opacity:0; } }
-          @keyframes shiwa-grid { from { transform:perspective(360px) rotateX(66deg) translateY(0); } to { transform:perspective(360px) rotateX(66deg) translateY(52px); } }
-          .shiwa-nebula { animation:shiwa-drift 12s ease-in-out infinite alternate; }
-          .shiwa-orbit { animation:shiwa-orbit 28s linear infinite; }
-          .shiwa-orbit-reverse { animation:shiwa-orbit 38s linear infinite reverse; }
-          .shiwa-pulse { animation:shiwa-pulse 4s ease-in-out infinite; }
-          .shiwa-scan { animation:shiwa-scan 6s linear infinite; }
-          .shiwa-grid { animation:shiwa-grid 3s linear infinite; }
-          @media (prefers-reduced-motion: reduce) { .shiwa-nebula,.shiwa-orbit,.shiwa-orbit-reverse,.shiwa-pulse,.shiwa-scan,.shiwa-grid { animation-duration:30s; } }
-        `}</style>
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="shiwa-nebula absolute -inset-1/3 bg-[radial-gradient(ellipse_at_50%_45%,rgba(108,56,255,.24),transparent_33%),radial-gradient(ellipse_at_18%_28%,rgba(45,18,117,.27),transparent_32%),radial-gradient(ellipse_at_84%_73%,rgba(62,30,124,.2),transparent_34%)] blur-3xl" />
-          <div className="shiwa-pulse absolute left-1/2 top-[38%] h-[min(74vw,420px)] w-[min(74vw,420px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-violet-500/20 shadow-[0_0_90px_rgba(108,56,255,.12)]" />
-          <div className="shiwa-orbit absolute left-1/2 top-[38%] h-[min(96vw,540px)] w-[min(96vw,540px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-violet-400/10" />
-          <div className="shiwa-orbit-reverse absolute left-1/2 top-[38%] h-[min(62vw,340px)] w-[min(62vw,340px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-violet-300/15 [transform:rotateX(68deg)]">
-            <span className="absolute left-1/2 top-0 h-2 w-2 rounded-full bg-violet-300 shadow-[0_0_16px_#8b5cf6]" />
-          </div>
-          <div className="shiwa-grid absolute -bottom-[34%] -left-[45%] h-[75%] w-[190%] origin-top [background-image:linear-gradient(rgba(108,56,255,.23)_1px,transparent_1px),linear-gradient(90deg,rgba(108,56,255,.17)_1px,transparent_1px)] [background-size:36px_36px] opacity-50 [mask-image:linear-gradient(to_bottom,transparent,black_30%,transparent)]" />
-          <div className="shiwa-scan absolute -top-[10%] left-0 h-px w-full bg-gradient-to-r from-transparent via-violet-300/80 to-transparent shadow-[0_0_18px_4px_rgba(108,56,255,.32)]" />
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,#000_88%)]" />
-        </div>
-        <header className="relative z-10 flex w-full max-w-xl items-center justify-between pt-1">
-          <div className="flex items-center gap-3">
-            <span className="grid h-9 w-9 place-items-center rounded-xl border border-violet-400/30 bg-violet-500/10 shadow-[0_0_25px_rgba(108,56,255,.18)]">
-              <Sparkles size={17} className="text-violet-300" />
-            </span>
-            <span className="text-[11px] font-bold tracking-[.28em] text-violet-100">
-              SHIWA <span className="text-violet-400">CIPHER</span>
-            </span>
-          </div>
-          <button
-            onClick={() => setStage("invite")}
-            className="rounded-full border border-white/10 bg-white/[.04] px-4 py-2 text-[10px] font-bold tracking-[.2em] text-white/65 backdrop-blur-xl transition hover:border-violet-400/40 hover:text-white"
-          >
-            SKIP
-          </button>
-        </header>
-        <main className="relative z-10 my-auto flex w-full max-w-md flex-col items-center pb-5 text-center">
-          <div className="relative mb-8 grid h-32 w-32 place-items-center sm:h-40 sm:w-40">
-            <div className="shiwa-orbit absolute inset-0 rounded-[34%] border border-violet-300/25 shadow-[0_0_44px_rgba(108,56,255,.16)]" />
-            <div className="shiwa-orbit-reverse absolute inset-3 rounded-full border border-violet-400/20" />
-            <div className="relative grid h-[72%] w-[72%] place-items-center rounded-[30%] border border-violet-300/30 bg-black/60 shadow-[0_0_54px_rgba(108,56,255,.32)] backdrop-blur-xl">
-              <span className="text-5xl font-black tracking-[-.1em] text-white drop-shadow-[0_0_18px_rgba(167,139,250,.8)] sm:text-6xl">
-                S
-              </span>
-              <span className="absolute bottom-3 text-[7px] font-bold tracking-[.32em] text-violet-300">
-                ENCRYPTED
-              </span>
-            </div>
-          </div>
-          <p className="mb-3 text-[9px] font-bold uppercase tracking-[.42em] text-violet-300/90">
-            Private by design · Two minds, one cipher
-          </p>
-          <h1 className="text-4xl font-black tracking-[.16em] text-white sm:text-5xl">SHIWA</h1>
-          <p className="mt-4 max-w-xs text-sm leading-6 text-white/50">
-            A quieter space. A direct line. Yours alone.
-          </p>
-        </main>
-        <footer className="relative z-10 w-full max-w-xs pb-[max(env(safe-area-inset-bottom),8px)]">
-          <button
-            onClick={() => setStage("invite")}
-            className="group flex w-full items-center justify-center gap-3 rounded-2xl border border-violet-300/30 bg-[#6C38FF] py-4 text-xs font-black tracking-[.28em] text-white shadow-[0_0_35px_rgba(108,56,255,.38)] transition duration-300 hover:scale-[1.02] hover:bg-[#794cff] active:scale-[.98]"
-          >
-            <span>ENTER SHIWA</span>
-            <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
-          </button>
-          <p className="mt-4 text-center text-[8px] font-semibold tracking-[.32em] text-white/25">
-            END-TO-END PRIVATE EXPERIENCE
-          </p>
-        </footer>
-      </div>
-    );
+    return <IntroVideo onSkip={() => setStage("invite")} />;
   }
 
   if (stage === "invite") {
     const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(myInviteCode)}`;
     return (
-      <div className="relative flex h-[100svh] min-h-[580px] flex-col overflow-y-auto bg-black px-5 py-6 text-white sm:px-7">
-        <video
-          autoPlay
-          loop
-          muted
-          playsInline
-          preload="auto"
-          src="/shiwa-pairing.mp4"
-          className="absolute inset-0 w-full h-full object-cover"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[1] bg-black/75 backdrop-blur-md"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-[2] bg-[radial-gradient(ellipse_at_50%_42%,rgba(108,56,255,.11),transparent_38%)]"
-        />
-        <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 py-2">
-          <header className="flex items-center justify-between">
-            <div>
-              <p className="text-[9px] font-bold tracking-[.32em] text-violet-300">
-                SHIWA <span className="text-violet-500">CIPHER</span>
-              </p>
-              <p className="mt-1 text-[8px] font-medium tracking-[.18em] text-white/35">
-                PRIVATE CONNECTION PROTOCOL
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/15 bg-emerald-300/[.04] px-3 py-1.5 text-[8px] font-bold tracking-[.18em] text-emerald-200/75">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" />
-              KEY READY
-            </span>
-          </header>
-          <section className="text-center">
-            <p className="text-[9px] font-bold tracking-[.38em] text-violet-300">
-              01 / SECURE PAIRING
-            </p>
-            <h1 className="mt-3 text-2xl font-black tracking-[.12em] sm:text-3xl">
-              YOUR PRIVATE LINE
-            </h1>
-            <p className="mt-2 text-[11px] tracking-wide text-white/40">
-              Share a key. Keep the conversation between you.
-            </p>
-          </section>
-          <section className="rounded-[28px] border border-violet-300/15 bg-white/[.035] p-5 shadow-[0_0_35px_rgba(108,56,255,.22)] backdrop-blur-2xl sm:p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <p className="text-[9px] font-extrabold tracking-[.24em] text-white/65">
-                YOUR ENCRYPTED INVITE CODE
-              </p>
-              <span className="rounded-full border border-white/10 px-2 py-1 text-[7px] font-bold tracking-[.17em] text-white/35">
-                DEVICE KEY
-              </span>
-            </div>
-            <div className="mx-auto grid w-fit place-items-center rounded-[22px] border border-violet-200/20 bg-white p-3 shadow-[0_0_32px_rgba(108,56,255,.2)]">
-              <QRCodeSVG
-                value={inviteUrl}
-                size={174}
-                level="H"
-                fgColor="#100a1d"
-                bgColor="#ffffff"
-                includeMargin
-              />
-            </div>
-            <p className="mt-3 text-center text-[8px] font-bold tracking-[.3em] text-violet-200/60">
-              SCAN QR TO PAIR
-            </p>
-            <div className="mt-4 rounded-2xl border border-white/[.08] bg-black/55 px-4 py-3 text-center">
-              <p className="mb-1 text-[7px] font-bold tracking-[.27em] text-white/35">
-                YOUR KEY · SAVED ON THIS DEVICE
-              </p>
-              <p className="font-mono text-lg font-black tracking-[.18em] text-violet-200">
-                {myInviteCode}
-              </p>
-            </div>
-            <div className="mt-4 grid grid-cols-3 gap-2">
-              <button
-                onClick={() => void handleCopyCode()}
-                className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[.045] px-2 text-[8px] font-extrabold tracking-[.14em] text-white/80 transition hover:border-violet-300/35 hover:bg-white/[.08]"
-              >
-                {copied ? (
-                  <Check size={14} className="text-emerald-300" />
-                ) : (
-                  <Copy size={14} className="text-violet-300" />
-                )}
-                {copied ? "COPIED" : "COPY CODE"}
-              </button>
-              <button
-                onClick={() => void handleShare()}
-                className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-violet-300/20 bg-violet-500/10 px-2 text-[8px] font-extrabold tracking-[.14em] text-violet-100 transition hover:border-violet-300/45 hover:bg-violet-500/20"
-              >
-                <Share2 size={14} />
-                SHARE LINK
-              </button>
-              <button
-                onClick={() => void handleResetInviteCode()}
-                title="RESET CODE"
-                aria-label="RESET CODE"
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[.045] px-1.5 text-[8px] font-extrabold tracking-[.08em] text-white/65 transition hover:border-violet-300/35 hover:text-white"
-              >
-                <RotateCcw
-                  size={15}
-                  className={resettingInvite ? "animate-[spin_650ms_ease-in-out]" : ""}
-                />
-                RESET CODE
-              </button>
-            </div>
-            <p className="mt-3 text-center text-[8px] leading-4 text-white/30">
-              Your key stays yours until you reset it. Keep it private.
-            </p>
-          </section>
-          <section className="rounded-[22px] border border-white/[.09] bg-white/[.025] p-4 backdrop-blur-2xl sm:p-5">
-            <label
-              htmlFor="friend-invite"
-              className="mb-3 block text-[9px] font-extrabold tracking-[.22em] text-white/65"
-            >
-              ENTER PARTNER KEY
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="friend-invite"
-                autoComplete="off"
-                type="text"
-                placeholder="SHIWA-XXXXXXXX"
-                value={friendCode}
-                onChange={(event) => setFriendCode(event.target.value.toUpperCase())}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void handleConnect();
-                }}
-                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/70 px-3 py-3 font-mono text-xs font-bold tracking-[.12em] text-white outline-none placeholder:text-white/20 focus:border-violet-400/50"
-              />
-              <button
-                disabled={connecting}
-                onClick={() => void handleConnect()}
-                className="min-w-[98px] rounded-xl bg-[#6C38FF] px-4 text-[9px] font-black tracking-[.2em] text-white shadow-[0_0_24px_rgba(108,56,255,.32)] transition hover:bg-[#805cff] active:scale-95 disabled:opacity-60"
-              >
-                {connecting ? "CONNECTING" : "CONNECT"}
-              </button>
-            </div>
-            <p className="mt-3 text-[8px] leading-relaxed text-white/35">
-              With an authenticated backend session, keys create a shared realtime room. Offline
-              fallback opens a local chat on this device.
-            </p>
-          </section>
-        </div>
-        {partnerConnected && (
-          <div className="fixed inset-0 z-30 grid place-items-center bg-black/70 p-5 backdrop-blur-md">
-            <section className="w-full max-w-sm rounded-3xl border border-violet-300/25 bg-[#090711]/95 p-6 text-center shadow-[0_0_45px_rgba(108,56,255,.3)]">
-              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-violet-300/20 bg-violet-500/15 text-violet-200 shadow-[0_0_25px_rgba(108,56,255,.25)]">
-                <Sparkles size={20} />
-              </span>
-              <h2 className="mt-4 text-sm font-black tracking-[.2em] text-white">
-                PARTNER CONNECTED
-              </h2>
-              <p className="mt-2 text-xs text-white/50">
-                {partnerConnected.backendRoom
-                  ? "Your private room is ready. Enter the chat to continue."
-                  : "Invite activity detected. Cross-device messaging needs an authenticated backend session."}
-              </p>
-              <button
-                onClick={() => void handleEnterPartnerChat()}
-                className="mt-5 w-full rounded-xl bg-[#6C38FF] py-3 text-[9px] font-black tracking-[.22em] text-white shadow-[0_0_25px_rgba(108,56,255,.32)] transition hover:bg-[#805cff]"
-              >
-                ENTER CHAT
-              </button>
-            </section>
-          </div>
-        )}
-        <p className="relative z-10 pb-[max(env(safe-area-inset-bottom),4px)] pt-4 text-center text-[7px] font-semibold tracking-[.3em] text-white/20">
-          SHIWA · PRIVATE BY DESIGN
-        </p>
-      </div>
+      <InviteScreen
+        inviteUrl={inviteUrl}
+        myInviteCode={myInviteCode}
+        friendCode={friendCode}
+        copied={copied}
+        connecting={connecting}
+        resettingInvite={resettingInvite}
+        partnerConnected={partnerConnected}
+        onFriendCodeChange={setFriendCode}
+        onCopy={() => void handleCopyCode()}
+        onShare={() => void handleShare()}
+        onReset={() => void handleResetInviteCode()}
+        onConnect={() => void handleConnect()}
+        onEnterPartnerChat={() => void handleEnterPartnerChat()}
+      />
     );
   }
 
@@ -1312,7 +1119,7 @@ export function ChatScreen() {
       <div className="relative mx-auto flex h-full w-full max-w-[560px] flex-col">
         <ChatHeader
           contact={contact}
-          proxyUnavailable={proxyUnavailable}
+          relayMode={relayMode}
           onBack={onBack}
           onCall={onCall}
           onVideo={onVideo}
