@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 
 export const CHAT_FONTS = [
-  { key: "Vazirmatn", label: "Vazirmatn" },
   { key: "Estedad", label: "Estedad" },
+  { key: "Vazirmatn", label: "Vazirmatn" },
   { key: "Sahel", label: "Sahel" },
   { key: "Shabnam", label: "Shabnam" },
+  { key: "Samim", label: "Samim" },
+  { key: "Parastoo", label: "Parastoo" },
   { key: "system", label: "Device default" },
 ] as const;
 
@@ -20,7 +22,9 @@ const KEY = "shiwa.settings.v1";
 const DEFAULTS: ChatSettings = { font: "Vazirmatn", size: 16, enterToSend: true };
 
 export function fontStack(font: ChatFont) {
-  return font === "system" ? "system-ui" : `"${font}"`;
+  return font === "system"
+    ? "system-ui, sans-serif"
+    : `"${font}", "Vazirmatn", system-ui, sans-serif`;
 }
 
 export function useChatSettings() {
