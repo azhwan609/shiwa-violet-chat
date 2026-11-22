@@ -63,3 +63,70 @@ export function createPhotoThumbnail(dataUrl: string, maxEdge = 320, quality = 0
     image.src = dataUrl;
   });
 }
+
+const DEVICE_SECRET_KEY = "shiwa.device_secret.v1";
+
+/** Private per-device secret proving identity to the device relay; never shared in invites. */
+export function getDeviceRelaySecret(): string {
+  try {
+    const stored = localStorage.getItem(DEVICE_SECRET_KEY);
+    if (stored && /^[a-f0-9]{64}$/.test(stored)) return stored;
+  } catch {
+    /* Fall through to an in-memory secret. */
+  }
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const generated = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    localStorage.setItem(DEVICE_SECRET_KEY, generated);
+  } catch {
+    /* Private mode: the secret lasts for this page only. */
+  }
+  return generated;
+}
+
+export type DeviceRelayRow = {
+  id: string;
+  room_id: string;
+  sender_device: string;
+  client_id: string;
+  kind: string;
+  body: string | null;
+  media_path: string | null;
+  media_url: string | null;
+  file_name: string | null;
+  created_at: string;
+  expires_at: string | null;
+  seen_at: string | null;
+};
+
+export class DeviceRelayError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function requestDeviceRelay<T>(
+  payload: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetch("/api/shiwa/device-relay", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, secret: getDeviceRelaySecret() }),
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) {
+    const result = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new DeviceRelayError(
+      result?.error ?? `Secure relay failed (${response.status}).`,
+      response.status,
+    );
+  }
+  return (await response.json()) as T;
+}

@@ -10,7 +10,14 @@ import {
   type ChatMessage,
   type ReplyRef,
 } from "@/lib/chat-state";
-import { createPhotoThumbnail, requestShiwaRelay, retryBackoffMs } from "@/lib/shiwa.functions";
+import {
+  createPhotoThumbnail,
+  DeviceRelayError,
+  requestDeviceRelay,
+  requestShiwaRelay,
+  retryBackoffMs,
+  type DeviceRelayRow,
+} from "@/lib/shiwa.functions";
 import { RealtimeReadinessGate } from "@/lib/realtime-readiness";
 import { CallOverlay, type CallKind } from "./CallOverlay";
 import { ChatHeader } from "./ChatHeader";
@@ -24,7 +31,7 @@ import { useChatSettings } from "./useChatSettings";
 
 const STORE_KEY = "shiwa.messages.v1";
 const INVITE_STORAGE_KEY = "shiwa.device_invite.v1";
-const INTRO_DURATION_MS = 8_000;
+const INTRO_DURATION_MS = 10_000;
 const FALLBACK_INVITE_CODE = "SHIWA-7X9K2M4P";
 const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -75,7 +82,16 @@ function displayInviteCode(code: string) {
   return `SHIWA-${suffix}`;
 }
 
-type Room = { id: string; user_a: string; user_b: string };
+/** `relay` rooms pair two devices through the app's own HTTPS relay (no account needed). */
+type Room = { id: string; user_a: string; user_b: string; relay?: boolean };
+type PartnerConnection = { roomId: string; backendRoom: boolean; relay?: boolean };
+const SUPABASE_MEDIA_ORIGIN = (() => {
+  try {
+    return new URL(import.meta.env.VITE_SUPABASE_URL as string).origin;
+  } catch {
+    return "";
+  }
+})();
 type StoredMessage = {
   id: string;
   room_id: string;
@@ -149,6 +165,21 @@ async function messageFromRow(row: StoredMessage, currentUserId: string): Promis
   };
 }
 
+function messageFromRelayRow(row: DeviceRelayRow, myDeviceId: string | null): ChatMessage {
+  const mine = row.sender_device === myDeviceId;
+  return {
+    id: row.client_id,
+    from: mine ? "me" : "them",
+    kind: row.kind === "image" ? "image" : "text",
+    text: row.body ?? undefined,
+    mediaUrl: row.media_url ?? undefined,
+    fileName: row.file_name ?? undefined,
+    createdAt: Date.parse(row.created_at),
+    status: mine && row.seen_at ? "seen" : "sent",
+    expiresAt: row.expires_at ? Date.parse(row.expires_at) : undefined,
+  };
+}
+
 function readLocalMessages(): ChatMessage[] {
   try {
     const raw = localStorage.getItem(STORE_KEY);
@@ -160,7 +191,12 @@ function readLocalMessages(): ChatMessage[] {
   }
 }
 
-async function broadcastPairingEvent(inviteCode: string, roomId: string, backendRoom: boolean) {
+async function broadcastPairingEvent(
+  inviteCode: string,
+  roomId: string,
+  backendRoom: boolean,
+  relay = false,
+) {
   let channel: ReturnType<typeof supabase.channel> | undefined;
   try {
     channel = supabase.channel(`shiwa-pairing-${normalizeInviteCode(inviteCode)}`);
@@ -175,7 +211,7 @@ async function broadcastPairingEvent(inviteCode: string, roomId: string, backend
     await channel.send({
       type: "broadcast",
       event: "partner-connected",
-      payload: { roomId, backendRoom, timestamp: Date.now() },
+      payload: { roomId, backendRoom, relay, timestamp: Date.now() },
     });
   } catch (error) {
     console.warn("Pairing broadcast unavailable", error);
@@ -195,10 +231,7 @@ export function ChatScreen() {
   const [room, setRoom] = useState<Room | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [resettingInvite, setResettingInvite] = useState(false);
-  const [partnerConnected, setPartnerConnected] = useState<{
-    roomId: string;
-    backendRoom: boolean;
-  } | null>(null);
+  const [partnerConnected, setPartnerConnected] = useState<PartnerConnection | null>(null);
   const [isVoiceTyping, setIsVoiceTyping] = useState(false);
   const [voiceText, setVoiceText] = useState("");
   const [dictationTick, setDictationTick] = useState(0);
@@ -232,6 +265,22 @@ export function ChatScreen() {
   const incomingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [relayMode, setRelayMode] = useState(false);
+  /** True when the room's Realtime WebSocket is blocked or failed; triggers automatic relay. */
+  const [realtimeDown, setRealtimeDown] = useState(false);
+  const roomRef = useRef(room);
+  roomRef.current = room;
+  const deviceRelayIdRef = useRef<string | null>(null);
+  const deviceRegistrationRef = useRef<Promise<boolean> | null>(null);
+  const dismissedRelayRoomRef = useRef<string | null>(null);
+  const relaySeenQueueRef = useRef(new Set<string>());
+  const relaySeenSentRef = useRef(new Set<string>());
+  const relaySeenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const relayCapable = Boolean(
+    room && (room.relay || (userId && !room.id.startsWith("local-pair-"))),
+  );
+  const relayActive = relayCapable && (relayMode || realtimeDown);
+  const relayActiveRef = useRef(relayActive);
+  relayActiveRef.current = relayActive;
 
   const seenReceiptIdsRef = useRef(new Set<string>());
   const pendingSeenReceiptIdsRef = useRef(new Set<string>());
@@ -252,8 +301,26 @@ export function ChatScreen() {
     [],
   );
 
+  const flushRelaySeen = useCallback(() => {
+    relaySeenTimerRef.current = null;
+    const currentRoom = roomRef.current;
+    const ids = [...relaySeenQueueRef.current];
+    relaySeenQueueRef.current.clear();
+    if (!currentRoom?.relay || !ids.length) return;
+    ids.forEach((id) => relaySeenSentRef.current.add(id));
+    void requestDeviceRelay({ action: "seen", roomId: currentRoom.id, ids }).catch((error) => {
+      ids.forEach((id) => relaySeenSentRef.current.delete(id));
+      console.warn("Relay seen receipt failed", error);
+    });
+  }, []);
+
   const acknowledgeSeen = useCallback(
     async (messageId: string) => {
+      // Relay rooms also store the receipt server-side so a blocked WebSocket still shows ✓✓.
+      if (roomRef.current?.relay && !relaySeenSentRef.current.has(messageId)) {
+        relaySeenQueueRef.current.add(messageId);
+        relaySeenTimerRef.current ??= setTimeout(flushRelaySeen, 350);
+      }
       if (
         seenReceiptIdsRef.current.has(messageId) ||
         pendingSeenReceiptIdsRef.current.has(messageId)
@@ -273,7 +340,7 @@ export function ChatScreen() {
         pendingSeenReceiptIdsRef.current.delete(messageId);
       }
     },
-    [sendRoomBroadcast],
+    [flushRelaySeen, sendRoomBroadcast],
   );
 
   const activateRoom = useCallback(async (nextRoom: Room, currentUserId: string) => {
@@ -350,6 +417,68 @@ export function ChatScreen() {
     };
   }, [activateRoom]);
 
+  // Register this device's invite key with the HTTPS relay so friends can pair without an account.
+  useEffect(() => {
+    if (!myInviteCode || myInviteCode === FALLBACK_INVITE_CODE) return;
+    let active = true;
+    const registration = requestDeviceRelay<{ deviceId: string }>({
+      action: "register",
+      code: myInviteCode,
+    }).then(
+      (result) => {
+        deviceRelayIdRef.current = result.deviceId;
+        return true;
+      },
+      (error: unknown) => {
+        if (active && error instanceof DeviceRelayError && error.status === 409) {
+          const freshCode = createDeviceInviteCode();
+          persistDeviceInviteCode(freshCode);
+          setMyInviteCode(freshCode);
+        } else {
+          console.warn("Secure relay registration failed", error);
+        }
+        return false;
+      },
+    );
+    deviceRegistrationRef.current = registration;
+    return () => {
+      active = false;
+    };
+  }, [myInviteCode]);
+
+  // Invite owners also poll the relay, so a friend's CONNECT reaches them even if WebSockets are blocked.
+  useEffect(() => {
+    if (stage !== "invite" || partnerConnected) return;
+    let active = true;
+    let timer: number | undefined;
+    const check = async () => {
+      try {
+        if (!(await deviceRegistrationRef.current)) return;
+        const result = await requestDeviceRelay<{ room: { id: string } | null }>({
+          action: "rooms",
+        });
+        const found = result.room;
+        if (
+          active &&
+          found &&
+          found.id !== roomRef.current?.id &&
+          found.id !== dismissedRelayRoomRef.current
+        ) {
+          setPartnerConnected({ roomId: found.id, backendRoom: false, relay: true });
+        }
+      } catch (error) {
+        console.info("Relay pairing check unavailable", error);
+      } finally {
+        if (active) timer = window.setTimeout(() => void check(), 2_500);
+      }
+    };
+    timer = window.setTimeout(() => void check(), 600);
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [stage, partnerConnected, myInviteCode]);
+
   // Invite owners listen by code, even if this browser has no signed-in Supabase identity.
   useEffect(() => {
     if (!myInviteCode) return;
@@ -358,8 +487,12 @@ export function ChatScreen() {
       channel = supabase
         .channel(`shiwa-pairing-${normalizeInviteCode(myInviteCode)}`)
         .on("broadcast", { event: "partner-connected" }, ({ payload }) => {
-          const event = payload as { roomId?: string; backendRoom?: boolean };
+          const event = payload as { roomId?: string; backendRoom?: boolean; relay?: boolean };
           if (!event.roomId) return;
+          if (event.relay) {
+            setPartnerConnected({ roomId: event.roomId, backendRoom: false, relay: true });
+            return;
+          }
           if (!event.backendRoom) {
             setPartnerConnected({ roomId: event.roomId, backendRoom: false });
             return;
@@ -412,10 +545,12 @@ export function ChatScreen() {
       config: { broadcast: { self: false, ack: true } },
     });
     const gate = new RealtimeReadinessGate();
+    // A WebSocket that cannot join within a few seconds is treated as blocked.
+    const healthTimer = setTimeout(() => setRealtimeDown(true), 4_500);
     roomChannelRef.current = channel;
     roomChannelReadinessRef.current = { channel, gate };
     const syncRecentMessages = async () => {
-      if (!userId || room.id.startsWith("local-pair-")) return;
+      if (!userId || room.relay || room.id.startsWith("local-pair-")) return;
       const knownIds = new Set(messagesRef.current.map((message) => message.id));
       try {
         const { data, error } = await supabase
@@ -491,13 +626,22 @@ export function ChatScreen() {
         void acknowledgeSeen(incoming.id);
       })
       .on("broadcast", { event: "media_ready" }, async ({ payload }) => {
-        const ready = payload as { id?: string; senderId?: string; mediaPath?: string };
+        const ready = payload as {
+          id?: string;
+          senderId?: string;
+          mediaPath?: string;
+          mediaUrl?: string;
+        };
+        if (ready.senderId === ownDeviceId || typeof ready.id !== "string") return;
         if (
-          ready.senderId === ownDeviceId ||
-          typeof ready.id !== "string" ||
-          typeof ready.mediaPath !== "string"
-        )
+          typeof ready.mediaUrl === "string" &&
+          SUPABASE_MEDIA_ORIGIN &&
+          ready.mediaUrl.startsWith(`${SUPABASE_MEDIA_ORIGIN}/`)
+        ) {
+          dispatch({ type: "patch", id: ready.id, patch: { mediaUrl: ready.mediaUrl } });
           return;
+        }
+        if (typeof ready.mediaPath !== "string") return;
         const { data, error } = await supabase.storage
           .from("chat-media")
           .createSignedUrl(ready.mediaPath, 86_400);
@@ -531,6 +675,12 @@ export function ChatScreen() {
       .subscribe((status) => {
         gate.update(status);
         if (status === "SUBSCRIBED") {
+          clearTimeout(healthTimer);
+          setRealtimeDown(false);
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setRealtimeDown(true);
+        }
+        if (status === "SUBSCRIBED") {
           void syncRecentMessages();
           if (outgoingTypingRef.current) {
             void channel.send({
@@ -554,6 +704,8 @@ export function ChatScreen() {
       }
       outgoingTypingRef.current = false;
       setPartnerTyping(false);
+      clearTimeout(healthTimer);
+      setRealtimeDown(false);
       gate.close();
       if (roomChannelReadinessRef.current?.channel === channel) {
         roomChannelReadinessRef.current = null;
@@ -591,7 +743,7 @@ export function ChatScreen() {
 
   // Postgres changes remain a durable fallback and are deduplicated against broadcasts.
   useEffect(() => {
-    if (!room || !userId) return;
+    if (!room || !userId || room.relay) return;
     const channel = supabase
       .channel(`shiwa-messages-${room.id}`)
       .on(
@@ -614,9 +766,10 @@ export function ChatScreen() {
 
   // Restricted networks can sever Realtime WebSockets; REST polling keeps the room usable.
   useEffect(() => {
-    if (!relayMode || !room || !userId || room.id.startsWith("local-pair-")) return;
+    if (!relayActive || !room || room.relay || !userId || room.id.startsWith("local-pair-")) return;
     let active = true;
     let busy = false;
+    let cursor: number | undefined;
     let timer: number | undefined;
     const poll = async () => {
       if (!active) return;
@@ -630,10 +783,12 @@ export function ChatScreen() {
         if (!auth.session?.access_token) throw new Error("Sign in to use HTTP relay sync.");
         const result = await requestShiwaRelay<{ messages: StoredMessage[] }>(
           auth.session.access_token,
-          { action: "poll", roomId: room.id },
+          { action: "poll", roomId: room.id, ...(cursor ? { after: cursor } : {}) },
           AbortSignal.timeout(16_000),
         );
         if (!active) return;
+        const last = result.messages?.at(-1);
+        if (last) cursor = Math.max(cursor ?? 0, Date.parse(last.created_at));
         if (result.messages) {
           const known = new Set(messagesRef.current.map((message) => message.id));
           const fresh = await Promise.all(
@@ -651,7 +806,7 @@ export function ChatScreen() {
       } finally {
         busy = false;
         if (active) {
-          const delay = document.visibilityState === "visible" ? 1_500 : 15_000;
+          const delay = document.visibilityState === "visible" ? 300 : 15_000;
           timer = window.setTimeout(() => void poll(), delay);
         }
       }
@@ -661,7 +816,91 @@ export function ChatScreen() {
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [acknowledgeSeen, relayMode, room, userId]);
+  }, [acknowledgeSeen, relayActive, room, userId]);
+
+  // Device relay rooms: history + catch-up always; fast long-polling while the relay is active.
+  useEffect(() => {
+    if (!room?.relay) return;
+    let active = true;
+    let timer: number | undefined;
+    let controller: AbortController | undefined;
+    let after: string | undefined;
+    let seenAfter: string | undefined;
+    let first = true;
+    const poll = async () => {
+      if (!active) return;
+      let failed = false;
+      try {
+        controller = new AbortController();
+        const timeout = window.setTimeout(() => controller?.abort(), 15_000);
+        const wait = !first && relayActive && document.visibilityState === "visible";
+        const result = await requestDeviceRelay<{
+          deviceId: string;
+          messages: DeviceRelayRow[];
+          seen: { client_id: string; seen_at: string }[];
+        }>(
+          {
+            action: "poll",
+            roomId: room.id,
+            wait,
+            ...(after ? { after } : {}),
+            ...(seenAfter ? { seenAfter } : {}),
+          },
+          controller.signal,
+        ).finally(() => window.clearTimeout(timeout));
+        if (!active) return;
+        deviceRelayIdRef.current = result.deviceId;
+        const mapped = result.messages.map((row) =>
+          messageFromRelayRow(row, result.deviceId),
+        );
+        const lastRow = result.messages.at(-1);
+        if (lastRow && (!after || lastRow.created_at > after)) after = lastRow.created_at;
+        if (first) {
+          dispatch({ type: "hydrate", messages: mapped });
+          first = false;
+        } else {
+          const known = new Map(messagesRef.current.map((message) => [message.id, message]));
+          for (const message of mapped) {
+            const existing = known.get(message.id);
+            if (!existing) dispatch({ type: "enqueue", message });
+            else if (message.mediaUrl && existing.mediaUrl !== message.mediaUrl && message.from === "them")
+              dispatch({ type: "patch", id: message.id, patch: { mediaUrl: message.mediaUrl } });
+            if (message.from === "me" && existing && existing.status !== "seen")
+              dispatch({ type: "delivered", id: message.id });
+          }
+        }
+        for (const message of mapped) {
+          if (message.from === "them") void acknowledgeSeen(message.id);
+        }
+        for (const receipt of result.seen) {
+          dispatch({ type: "seen", id: receipt.client_id });
+          if (!seenAfter || receipt.seen_at > seenAfter) seenAfter = receipt.seen_at;
+        }
+      } catch (error) {
+        failed = true;
+        if (active) console.warn("Secure relay sync failed", error);
+      } finally {
+        if (active) {
+          const visible = document.visibilityState === "visible";
+          const delay = failed ? 2_000 : relayActive && visible ? 150 : visible ? 6_000 : 20_000;
+          timer = window.setTimeout(() => void poll(), delay);
+        }
+      }
+    };
+    void poll();
+    return () => {
+      active = false;
+      controller?.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [acknowledgeSeen, relayActive, room]);
+
+  // Tell the user once when a blocked WebSocket forces the automatic relay on.
+  useEffect(() => {
+    if (realtimeDown && relayCapable && !relayMode) {
+      toast.info("Live connection blocked · messages now travel through the secure VPN relay.");
+    }
+  }, [realtimeDown, relayCapable, relayMode]);
 
   useEffect(() => {
     const localMessages = readLocalMessages();
@@ -785,6 +1024,28 @@ export function ChatScreen() {
         // Use the local-only chat fallback below if backend pairing cannot be reached.
       }
     }
+    try {
+      if (deviceRegistrationRef.current) await deviceRegistrationRef.current;
+      const paired = await requestDeviceRelay<{ roomId: string; deviceId: string }>({
+        action: "pair",
+        friendCode: cleanCode,
+      });
+      deviceRelayIdRef.current = paired.deviceId;
+      dispatch({ type: "hydrate", messages: [] });
+      setRoom({ id: paired.roomId, user_a: "this-device", user_b: "partner", relay: true });
+      setStage("chat");
+      setConnecting(false);
+      void broadcastPairingEvent(cleanCode, paired.roomId, false, true);
+      toast.success("Secure room connected.");
+      return;
+    } catch (error) {
+      if (error instanceof DeviceRelayError && error.status === 404) {
+        toast.error("Invite key not found. Ask your friend to open SHIWA and share a fresh key.");
+        setConnecting(false);
+        return;
+      }
+      console.warn("Secure relay pairing unavailable; opening local mode", error);
+    }
     const localPairRoomId = `local-pair-${[
       normalizeInviteCode(myInviteCode),
       normalizeInviteCode(cleanCode),
@@ -808,6 +1069,12 @@ export function ChatScreen() {
     if (!partnerConnected) return;
     const connection = partnerConnected;
     setPartnerConnected(null);
+    if (connection.relay) {
+      dismissedRelayRoomRef.current = connection.roomId;
+      setRoom({ id: connection.roomId, user_a: "this-device", user_b: "partner", relay: true });
+      setStage("chat");
+      return;
+    }
     if (connection.backendRoom && userId) {
       try {
         const { data } = await supabase
@@ -962,7 +1229,7 @@ export function ChatScreen() {
             return;
           }
           if (status === "unavailable") {
-            if (!userId || room.id.startsWith("local-pair-")) {
+            if ((!userId && !room.relay) || room.id.startsWith("local-pair-")) {
               dispatch({ type: "failed", id: clientId });
               clearTimeout(timeout);
               toast.error("Message could not reach your partner. Check the connection and retry.");
@@ -975,10 +1242,36 @@ export function ChatScreen() {
         }
       })();
 
+      // Device relay rooms always store the message on the app's HTTPS relay (WebSocket-independent).
+      if (room.relay) {
+        void (async () => {
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            try {
+              await requestDeviceRelay({
+                action: "send-text",
+                roomId: room.id,
+                clientId,
+                text,
+                ...(expiresAt === undefined ? {} : { expiresAt }),
+              });
+              persisted = true;
+              dispatch({ type: "delivered", id: clientId });
+              clearTimeout(timeout);
+              return;
+            } catch (error) {
+              console.warn("Secure relay send failed", error);
+              if (error instanceof DeviceRelayError && error.status < 500 && error.status !== 429)
+                break;
+              await new Promise((resolve) => setTimeout(resolve, retryBackoffMs(attempt, 400, 3_000)));
+            }
+          }
+        })();
+        return;
+      }
       // Local invite rooms rely on Broadcast only; signed-in rooms also persist to Supabase.
       if (!userId || room.id.startsWith("local-pair-")) return;
       const persistMessage = async () => {
-        if (relayMode) {
+        if (relayActiveRef.current) {
           const { data: auth } = await supabase.auth.getSession();
           if (!auth.session?.access_token) throw new Error("Your session has expired.");
           await requestShiwaRelay(auth.session.access_token, {
@@ -1018,11 +1311,82 @@ export function ChatScreen() {
         },
       );
     },
-    [enqueue, relayMode, room, sendRoomBroadcast, userId],
+    [enqueue, room, sendRoomBroadcast, userId],
   );
 
   const onSendImage = useCallback(
     async (dataUrl: string, caption: string) => {
+      if (room?.relay) {
+        const clientId = newId();
+        const createdAt = Date.now();
+        const expiresAt = expiryFor(createdAt, timerRef.current);
+        dispatch({
+          type: "enqueue",
+          message: {
+            id: clientId,
+            from: "me",
+            kind: "image",
+            mediaUrl: dataUrl,
+            text: caption || undefined,
+            createdAt,
+            status: "queued",
+            replyTo: replyRef.current ?? undefined,
+            expiresAt,
+          },
+        });
+        setReplyTo(null);
+        const senderId = deviceIdRef.current ?? "shiwa-device";
+        try {
+          const [upload, thumbnail] = await Promise.all([
+            createPhotoThumbnail(dataUrl, 1600, 0.84),
+            createPhotoThumbnail(dataUrl),
+          ]);
+          if (!relayActiveRef.current) {
+            void sendRoomBroadcast(
+              "message",
+              {
+                id: clientId,
+                senderId,
+                kind: "image",
+                thumbnail,
+                fileName: "photo.jpg",
+                createdAt,
+                ...(caption ? { text: caption } : {}),
+                ...(expiresAt === undefined ? {} : { expiresAt }),
+              } satisfies RoomMessagePayload,
+              1_500,
+            );
+          }
+          let result: { message: DeviceRelayRow } | null = null;
+          for (let attempt = 0; attempt < 3 && !result; attempt += 1) {
+            try {
+              result = await requestDeviceRelay<{ message: DeviceRelayRow }>({
+                action: "send-image",
+                roomId: room.id,
+                clientId,
+                dataUrl: upload,
+                ...(caption ? { caption } : {}),
+                ...(expiresAt === undefined ? {} : { expiresAt }),
+              });
+            } catch (error) {
+              if (attempt === 2 || (error instanceof DeviceRelayError && error.status < 500))
+                throw error;
+              await new Promise((resolve) => setTimeout(resolve, retryBackoffMs(attempt, 500)));
+            }
+          }
+          const mediaUrl = result?.message.media_url;
+          if (mediaUrl) {
+            dispatch({ type: "patch", id: clientId, patch: { mediaUrl } });
+            void sendRoomBroadcast("media_ready", { id: clientId, senderId, mediaUrl }, 1_000);
+          }
+          dispatch({ type: "delivered", id: clientId });
+        } catch (error) {
+          console.error("Relay photo delivery failed", error);
+          dispatch({ type: "failed", id: clientId });
+          toast.error("Photo could not be shared. Check the connection and retry.");
+        }
+        return;
+      }
       if (!room || !userId || room.id.startsWith("local-pair-")) {
         toast.error(
           "Photo delivery needs an authenticated, paired room. Local-only chats cannot share photos.",
@@ -1132,13 +1496,13 @@ export function ChatScreen() {
       toast.info("Direct connection enabled.");
       return;
     }
-    if (!userId || !room || room.id.startsWith("local-pair-")) {
-      toast.error("App HTTP relay requires a signed-in, paired room.");
+    if (!relayCapable) {
+      toast.error("Connect with an invite key first to use the secure VPN relay.");
       return;
     }
     setRelayMode(true);
-    toast.success("App HTTP relay enabled · messages sync through this app's server.");
-  }, [relayMode, room, userId]);
+    toast.success("Secure VPN relay on · messages and photos travel through SHIWA's server.");
+  }, [relayCapable, relayMode]);
 
   if (stage === "intro") {
     return <IntroVideo onSkip={() => setStage("invite")} />;
@@ -1173,7 +1537,8 @@ export function ChatScreen() {
       <div className="relative mx-auto flex h-full w-full max-w-[560px] flex-col">
         <ChatHeader
           contact={contact}
-          relayMode={relayMode}
+          relayMode={relayActive}
+          autoRelay={relayActive && !relayMode}
           onBack={onBack}
           onCall={onCall}
           onVideo={onVideo}

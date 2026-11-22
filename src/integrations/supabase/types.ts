@@ -88,6 +88,116 @@ export type Database = {
           },
         ]
       }
+      relay_devices: {
+        Row: {
+          created_at: string
+          id: string
+          invite_code: string
+          last_seen_at: string
+          secret_hash: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          invite_code: string
+          last_seen_at?: string
+          secret_hash: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          invite_code?: string
+          last_seen_at?: string
+          secret_hash?: string
+        }
+        Relationships: []
+      }
+      relay_messages: {
+        Row: {
+          body: string | null
+          client_id: string
+          created_at: string
+          expires_at: string | null
+          file_name: string | null
+          id: string
+          kind: string
+          media_path: string | null
+          room_id: string
+          seen_at: string | null
+          sender_device: string
+        }
+        Insert: {
+          body?: string | null
+          client_id: string
+          created_at?: string
+          expires_at?: string | null
+          file_name?: string | null
+          id?: string
+          kind: string
+          media_path?: string | null
+          room_id: string
+          seen_at?: string | null
+          sender_device: string
+        }
+        Update: {
+          body?: string | null
+          client_id?: string
+          created_at?: string
+          expires_at?: string | null
+          file_name?: string | null
+          id?: string
+          kind?: string
+          media_path?: string | null
+          room_id?: string
+          seen_at?: string | null
+          sender_device?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "relay_messages_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "relay_rooms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      relay_rooms: {
+        Row: {
+          created_at: string
+          device_a: string
+          device_b: string
+          id: string
+        }
+        Insert: {
+          created_at?: string
+          device_a: string
+          device_b: string
+          id?: string
+        }
+        Update: {
+          created_at?: string
+          device_a?: string
+          device_b?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "relay_rooms_device_a_fkey"
+            columns: ["device_a"]
+            isOneToOne: false
+            referencedRelation: "relay_devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "relay_rooms_device_b_fkey"
+            columns: ["device_b"]
+            isOneToOne: false
+            referencedRelation: "relay_devices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rooms: {
         Row: {
           created_at: string
