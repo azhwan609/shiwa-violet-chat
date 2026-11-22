@@ -23,7 +23,7 @@ export function IntroVideo({ onSkip }: Props) {
   }, [onSkip]);
 
   useEffect(() => {
-    const timer = window.setTimeout(finish, 7_500);
+    const timer = window.setTimeout(finish, 9_000);
     return () => window.clearTimeout(timer);
   }, [finish]);
 
@@ -40,7 +40,7 @@ export function IntroVideo({ onSkip }: Props) {
           onEnded={finish}
           onError={() => setVideoFailed(true)}
           className="absolute inset-0 h-full w-full object-cover"
-          src="/shiwa-intro.mp4"
+          src="/shiwa-welcome.mp4"
         />
       )}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_8%,rgba(0,0,0,.42)_60%,#000_100%)]" />

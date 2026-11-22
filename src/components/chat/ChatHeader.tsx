@@ -7,6 +7,7 @@ import { BackIcon, GearIcon, PhoneIcon, VideoIcon } from "./icons";
 type Props = {
   contact: Contact;
   relayMode: boolean;
+  autoRelay?: boolean;
   onBack: () => void;
   onCall: () => void;
   onVideo: () => void;
@@ -20,6 +21,7 @@ const iconBtn =
 export const ChatHeader = memo(function ChatHeader({
   contact,
   relayMode,
+  autoRelay = false,
   onBack,
   onCall,
   onVideo,
@@ -50,27 +52,23 @@ export const ChatHeader = memo(function ChatHeader({
           </button>
           <button
             type="button"
-            aria-label={relayMode ? "Disable app HTTP relay sync" : "Enable app HTTP relay sync"}
+            aria-label={relayMode ? "Turn off secure VPN relay" : "Turn on secure VPN relay"}
             aria-pressed={relayMode}
-            title={
-              relayMode
-                ? "App HTTP relay sync · not a device VPN"
-                : "Direct mode · enable app HTTP relay sync"
-            }
+            title={autoRelay ? "VPN relay on automatically" : relayMode ? "VPN relay on" : "VPN relay off"}
             onClick={onProxyToggle}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-[8px] font-black tracking-[.06em] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-90",
+              "relative grid h-8 w-8 shrink-0 place-items-center rounded-full border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-90",
               relayMode
-                ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,.28)]"
-                : "border-white/10 bg-white/[.03] text-muted-foreground hover:border-violet-300/40 hover:text-violet-200",
+                ? "border-emerald-400/70 bg-emerald-400/10 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,.45)] ring-2 ring-emerald-400/25"
+                : "border-white/10 bg-white/[.03] text-muted-foreground hover:text-primary",
             )}
           >
             {relayMode ? (
-              <Network size={15} strokeWidth={2} aria-hidden="true" />
+              <Network size={14} strokeWidth={2.2} aria-hidden="true" />
             ) : (
-              <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
+              <ShieldCheck size={14} strokeWidth={2.2} aria-hidden="true" />
             )}
-            VPN
+            <span className="absolute -bottom-1.5 text-[6px] font-black tracking-[.08em]">VPN</span>
           </button>
         </div>
       </div>

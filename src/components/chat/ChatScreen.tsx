@@ -87,7 +87,7 @@ type Room = { id: string; user_a: string; user_b: string; relay?: boolean };
 type PartnerConnection = { roomId: string; backendRoom: boolean; relay?: boolean };
 const SUPABASE_MEDIA_ORIGIN = (() => {
   try {
-    return new URL(import.meta.env.VITE_SUPABASE_URL as string).origin;
+    return new URL(import.meta.env["VITE_SUPABASE_URL"] as string).origin;
   } catch {
     return "";
   }
