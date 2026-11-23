@@ -48,12 +48,12 @@ export const Composer = memo(function Composer(p: Props) {
   const chunks = useRef<Blob[]>([]);
   const cancelled = useRef(false);
 
-  // Auto-grow up to ~8 lines while keeping the draft isolated from the transcript.
+  // Starts at ~3 lines and auto-grows up to ~10 lines while keeping the draft isolated from the transcript.
   useEffect(() => {
     const el = input.current;
     if (!el) return;
     el.style.height = "0px";
-    el.style.height = `${Math.min(el.scrollHeight, 208)}px`;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 84), 288)}px`;
   }, [text]);
 
   // Keep the draft owned here; replace only the current speech segment as interim results evolve.
@@ -205,7 +205,7 @@ export const Composer = memo(function Composer(p: Props) {
           </button>
         </div>
       ) : (
-        <div className="flex min-h-[58px] items-end rounded-[25px] bg-composer ps-4 pe-[7px] shadow-[inset_0_1px_0_rgba(255,255,255,.03)]">
+        <div className="flex min-h-[92px] items-end rounded-[26px] bg-composer ps-4 pe-[7px] shadow-[inset_0_1px_0_rgba(255,255,255,.03)]">
           <textarea
             ref={input}
             rows={1}
@@ -221,9 +221,9 @@ export const Composer = memo(function Composer(p: Props) {
             onKeyDown={onKey}
             placeholder="Message"
             aria-label="Message"
-            className="scrollbar-none min-h-[52px] max-h-[208px] min-w-0 flex-1 resize-none touch-pan-y transform-gpu bg-transparent py-3 text-[17px] leading-7 text-foreground outline-none placeholder:text-muted-foreground"
+            className="scrollbar-none min-h-[84px] max-h-[288px] min-w-0 flex-1 resize-none touch-pan-y transform-gpu bg-transparent py-3 text-[17px] leading-7 text-foreground outline-none placeholder:text-muted-foreground"
           />
-          <div className="flex h-[58px] shrink-0 items-center gap-[10px] ps-2">
+          <div className="flex h-[56px] shrink-0 items-center ps-2">
             <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
               <PopoverTrigger asChild>
                 <button
@@ -244,18 +244,6 @@ export const Composer = memo(function Composer(p: Props) {
                 <EmojiPicker onPick={insertEmoji} />
               </PopoverContent>
             </Popover>
-            <button
-              type="button"
-              aria-label={
-                p.voiceTyping ? "Stop Persian voice dictation" : "Start Persian voice dictation"
-              }
-              title={p.voiceTyping ? "Stop dictation" : "Persian voice dictation"}
-              onClick={p.onToggleVoiceTyping}
-              onMouseDown={(event) => event.preventDefault()}
-              className={`grid h-8 w-8 place-items-center rounded-full transition active:scale-90 ${p.voiceTyping ? "bg-[#6C38FF]/20 text-[#9b7aff] shadow-[0_0_16px_rgba(108,56,255,.45)] ring-1 ring-[#6C38FF]/60" : "text-primary hover:bg-primary/10"}`}
-            >
-              {p.voiceTyping ? <MicOff size={18} /> : <Mic size={18} />}
-            </button>
           </div>
         </div>
       )}
@@ -343,12 +331,28 @@ export const Composer = memo(function Composer(p: Props) {
         )}
         <button
           type="button"
+          aria-label={p.voiceTyping ? "Stop Persian voice dictation" : "Start Persian voice dictation"}
+          aria-pressed={!!p.voiceTyping}
+          title={p.voiceTyping ? "Stop dictation" : "Persian voice dictation"}
+          onClick={p.onToggleVoiceTyping}
+          onMouseDown={(event) => event.preventDefault()}
+          className={cn(
+            "ms-auto grid h-9 w-9 shrink-0 place-items-center rounded-full border transition active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            p.voiceTyping
+              ? "border-primary/70 bg-primary/20 text-primary shadow-[0_0_16px_rgba(108,56,255,.5)]"
+              : "border-border bg-composer text-primary hover:bg-primary/10",
+          )}
+        >
+          {p.voiceTyping ? <MicOff size={17} /> : <Mic size={17} />}
+        </button>
+        <button
+          type="button"
           aria-label="Send message"
           title="Send message"
           onClick={send}
           onMouseDown={(event) => event.preventDefault()}
           disabled={!text.trim()}
-          className="ms-auto grid h-10 w-10 shrink-0 place-items-center rounded-full border border-violet-300/35 bg-[#6C38FF] text-white shadow-[0_0_22px_rgba(108,56,255,.42)] transition hover:bg-[#7c52ff] active:scale-90 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-primary/40 bg-primary text-primary-foreground shadow-[0_0_22px_rgba(108,56,255,.42)] transition hover:bg-primary/90 active:scale-90 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
         >
           <SendIcon size={21} />
         </button>
