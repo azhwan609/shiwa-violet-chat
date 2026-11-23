@@ -21,30 +21,30 @@ export function AudioPlayer({
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
-    const a = ref.current;
-    if (!a) return;
+    const audio = ref.current;
+    if (!audio) return;
     const onTime = () =>
-      setProgress(a.duration && isFinite(a.duration) ? a.currentTime / a.duration : 0);
+      setProgress(audio.duration && isFinite(audio.duration) ? audio.currentTime / audio.duration : 0);
     const onEnd = () => {
       setPlaying(false);
       setProgress(0);
     };
-    a.addEventListener("timeupdate", onTime);
-    a.addEventListener("ended", onEnd);
+    audio.addEventListener("timeupdate", onTime);
+    audio.addEventListener("ended", onEnd);
     return () => {
-      a.removeEventListener("timeupdate", onTime);
-      a.removeEventListener("ended", onEnd);
+      audio.removeEventListener("timeupdate", onTime);
+      audio.removeEventListener("ended", onEnd);
     };
   }, []);
 
   const toggle = () => {
-    const a = ref.current;
-    if (!a) return;
-    if (a.paused) {
-      void a.play();
+    const audio = ref.current;
+    if (!audio) return;
+    if (audio.paused) {
+      void audio.play();
       setPlaying(true);
     } else {
-      a.pause();
+      audio.pause();
       setPlaying(false);
     }
   };
@@ -58,24 +58,15 @@ export function AudioPlayer({
         aria-label={playing ? "Pause voice message" : "Play voice message"}
         className={cn(
           "grid h-10 w-10 shrink-0 place-items-center rounded-full",
-          mine ? "bg-primary-foreground text-primary" : "bg-primary text-primary-foreground",
+          mine ? "bg-white text-[#4A6E58]" : "bg-[#476C55] text-white",
         )}
       >
-        {playing ? (
-          <Pause size={18} fill="currentColor" />
-        ) : (
-          <Play size={18} fill="currentColor" className="ms-0.5" />
-        )}
+        {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="ms-0.5" />}
       </button>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div
-          className={cn(
-            "h-1 overflow-hidden rounded-full",
-            mine ? "bg-primary-foreground/30" : "bg-foreground/15",
-          )}
-        >
+        <div className={cn("h-1 overflow-hidden rounded-full", mine ? "bg-white/30" : "bg-[#18181B]/15")}>
           <div
-            className={cn("h-full rounded-full", mine ? "bg-primary-foreground" : "bg-primary")}
+            className={cn("h-full rounded-full", mine ? "bg-white" : "bg-[#476C55]")}
             style={{ width: `${progress * 100}%` }}
           />
         </div>

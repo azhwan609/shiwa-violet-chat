@@ -3,6 +3,11 @@ import { useCallback, useEffect, useState, type CSSProperties } from "react";
 export const CHAT_FONTS = [
   { key: "Estedad", label: "Estedad" },
   { key: "Vazirmatn", label: "Vazirmatn" },
+  { key: "Lalezar", label: "Lalezar — لاله‌زار" },
+  { key: "Markazi Text", label: "Markazi Text — مرکزی" },
+  { key: "IBM Plex Sans Arabic", label: "IBM Plex Sans Arabic" },
+  { key: "Tanha", label: "Tanha — تنها" },
+  { key: "Gandom", label: "Gandom — گندم" },
   { key: "Sahel", label: "Sahel" },
   { key: "Shabnam", label: "Shabnam" },
   { key: "Samim", label: "Samim" },

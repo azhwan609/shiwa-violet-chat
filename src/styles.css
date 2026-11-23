@@ -1,33 +1,11 @@
 /*
- * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
- * - Keep every @import in this top block, above @theme and the rest of the file. Install an
- *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
- *   build resolves @import from the filesystem. Load those with a <link> in the head() of
- *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+ * Tailwind v4 entry. Remote font stylesheets are linked from src/routes/__root.tsx.
  */
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
-
-/*
- * Design system definition.
- *
- * The design lives in this file: oklch color tokens on the shadcn variables
- * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
- * new tokens as needed, font tokens, and custom styles and animations.
- *
- * The @theme inline block maps CSS custom properties to Tailwind utility
- * classes (e.g. --color-primary -> bg-primary, text-primary).
- *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
- *
- * To add a new semantic color:
- * 1. Add the variable to :root (light value) and .dark (dark value)
- * 2. Register it in @theme inline as --color-<name>: var(--<name>)
- */
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
@@ -80,7 +58,6 @@
 }
 
 :root {
-  /* SHIWA — pitch-black canvas, electric violet accent. Dark-only app. */
   --radius: 1.25rem;
   --background: oklch(0 0 0);
   --foreground: oklch(1 0 0);
@@ -88,7 +65,7 @@
   --card-foreground: oklch(1 0 0);
   --popover: oklch(0.2 0.004 286);
   --popover-foreground: oklch(1 0 0);
-  --primary: oklch(0.541 0.268 285.1); /* #6C38FF */
+  --primary: oklch(0.541 0.268 285.1);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.241 0.008 285.8);
   --secondary-foreground: oklch(1 0 0);
@@ -102,10 +79,9 @@
   --input: oklch(1 0 0 / 12%);
   --ring: oklch(0.541 0.268 285.1);
 
-  /* Chat surfaces */
-  --composer: oklch(0.215 0 0); /* #1A1A1A pill */
-  --bubble-in: oklch(0.241 0.008 285.8); /* #1F1F23 */
-  --bubble-out: var(--primary);
+  --composer: oklch(0.215 0 0);
+  --bubble-in: #EFEFE8;
+  --bubble-out: #4A6E58;
   --quote: oklch(1 0 0 / 14%);
   --online: oklch(0.78 0.19 150);
   --recording: oklch(0.63 0.22 25);
@@ -124,7 +100,6 @@
   --sidebar-border: oklch(1 0 0 / 9%);
   --sidebar-ring: oklch(0.541 0.268 285.1);
 
-  /* Typography (chat font + size are user-adjustable in Settings) */
   --chat-font: "Vazirmatn";
   --chat-size: 17px;
 }
@@ -151,6 +126,51 @@
   button {
     font: inherit;
   }
+}
+
+.chat-bubble {
+  isolation: isolate;
+}
+
+.chat-bubble-in {
+  background: #EFEFE8;
+  box-shadow:
+    inset 1px 2px 3px rgba(255, 255, 255, 0.8),
+    inset -2px -2px 5px rgba(0, 0, 0, 0.12),
+    0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.chat-bubble-out {
+  background: #4A6E58;
+  box-shadow:
+    inset 1px 2px 3px rgba(255, 255, 255, 0.25),
+    inset -2px -2px 5px rgba(0, 0, 0, 0.35),
+    0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.chat-bubble::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  bottom: 3px;
+  width: 18px;
+  height: 18px;
+}
+
+.chat-bubble-in::before {
+  inset-inline-start: -4px;
+  background: #EFEFE8;
+  border-end-start-radius: 16px;
+  box-shadow: -2px 3px 7px rgba(0, 0, 0, 0.18);
+  transform: rotate(-12deg);
+}
+
+.chat-bubble-out::before {
+  inset-inline-end: -4px;
+  background: #4A6E58;
+  border-end-end-radius: 16px;
+  box-shadow: 2px 3px 7px rgba(0, 0, 0, 0.25);
+  transform: rotate(12deg);
 }
 
 @utility pt-safe-header {

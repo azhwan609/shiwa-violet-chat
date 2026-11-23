@@ -30,9 +30,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
     const ddx = e.clientX - s.x;
     const ddy = e.clientY - s.y;
     if (!s.axis && Math.hypot(ddx, ddy) > 8) s.axis = Math.abs(ddx) > Math.abs(ddy) ? "h" : "v";
-    if (s.axis === "h") {
-      setDx(Math.max(0, Math.min(SWIPE_MAX, ddx)));
-    }
+    if (s.axis === "h") setDx(Math.max(0, Math.min(SWIPE_MAX, ddx)));
   };
   const onEnd = () => {
     if (dx >= SWIPE_TRIGGER) {
@@ -45,10 +43,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
 
   return (
     <div
-      className={cn(
-        "relative flex touch-pan-y select-none px-[11px] py-[3px]",
-        mine ? "justify-end" : "justify-start",
-      )}
+      className={cn("relative flex touch-pan-y select-none px-[11px] py-[3px]", mine ? "justify-end" : "justify-start")}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onEnd}
@@ -65,11 +60,9 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
       </span>
       <div
         className={cn(
-          "max-w-[80%] rounded-[20px] px-3.5 py-2 transition-transform",
+          "chat-bubble relative max-w-[80%] rounded-[24px] px-3.5 py-2 transition-transform",
           dx ? "duration-0" : "duration-200",
-          mine
-            ? "rounded-ee-[6px] bg-bubble-out text-primary-foreground"
-            : "rounded-es-[6px] bg-bubble-in text-foreground",
+          mine ? "chat-bubble-out text-white" : "chat-bubble-in text-[#18181B]",
           message.kind === "image" && "p-1.5",
         )}
         style={{ transform: `translateX(${dx}px)` }}
@@ -77,17 +70,15 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
         {message.replyTo && (
           <div
             className={cn(
-              "mb-1.5 rounded-[10px] border-s-[3px] bg-quote px-2.5 py-1.5 text-[13px] leading-snug",
-              mine ? "border-primary-foreground" : "border-primary",
+              "mb-1.5 rounded-[12px] border-s-[3px] px-2.5 py-1.5 text-[13px] leading-snug",
+              mine ? "border-white/70 bg-black/10 text-white" : "border-[#476C55] bg-black/[0.07] text-[#18181B]",
               message.kind === "image" && "mx-1 mt-1",
             )}
           >
-            <div className={cn("font-bold", mine ? "text-primary-foreground" : "text-primary")}>
+            <div className={cn("font-bold", mine ? "text-white" : "text-[#476C55]")}>
               {message.replyTo.from === "me" ? "You" : contactName}
             </div>
-            <div dir="auto" className="line-clamp-2 opacity-85">
-              {message.replyTo.preview}
-            </div>
+            <div dir="auto" className="line-clamp-2 opacity-85">{message.replyTo.preview}</div>
           </div>
         )}
 
@@ -96,7 +87,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
             src={message.mediaUrl}
             alt={message.text || "Photo"}
             draggable={false}
-            className="max-h-80 w-full rounded-[15px] object-cover"
+            className="max-h-80 w-full rounded-[18px] object-cover"
           />
         )}
         {message.kind === "audio" && message.mediaUrl && (
@@ -109,9 +100,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
             className="flex items-center gap-2.5 py-0.5 underline-offset-2 hover:underline"
           >
             <FileText size={22} className="shrink-0" />
-            <span dir="auto" className="truncate text-[length:var(--chat-size)]">
-              {message.fileName}
-            </span>
+            <span dir="auto" className="truncate text-[length:var(--chat-size)]">{message.fileName}</span>
           </a>
         )}
         {message.text && (
@@ -128,7 +117,8 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
 
         <div
           className={cn(
-            "mt-0.5 flex items-center justify-end gap-1 text-[11px] opacity-70",
+            "mt-0.5 flex items-center justify-end gap-1 text-[11px]",
+            mine ? "text-white/75" : "text-[#52525B]",
             message.kind === "image" && "px-2 pb-0.5",
           )}
         >
@@ -140,7 +130,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
             ) : message.status === "failed" ? (
               <AlertCircle size={12} aria-label="Failed" />
             ) : message.status === "seen" ? (
-              <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-300 drop-shadow-[0_0_5px_rgba(16,185,129,.65)]">
+              <span className="inline-flex items-center gap-0.5 font-semibold text-[#34D399] drop-shadow-[0_0_5px_rgba(52,211,153,.55)]">
                 <CheckCheck size={13} aria-label="Seen" />
                 <span className="text-[9px]">Seen</span>
               </span>
