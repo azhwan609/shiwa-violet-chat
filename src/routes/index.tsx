@@ -1,3 +1,4 @@
+import "../components/chat/chat-controls.css";
 import { createFileRoute } from "@tanstack/react-router";
 import { ChatScreen } from "@/components/chat/ChatScreen";
 

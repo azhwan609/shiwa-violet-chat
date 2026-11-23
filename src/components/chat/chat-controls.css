@@ -1,0 +1,31 @@
+/* Consistent touch targets and spacing for the VPN, dictation, and send actions. */
+button[aria-label="Turn on secure VPN relay"],
+button[aria-label="Turn off secure VPN relay"],
+button[aria-label="Start Persian voice dictation"],
+button[aria-label="Stop Persian voice dictation"],
+button[aria-label="Send message"] {
+  width: 42px !important;
+  height: 48px !important;
+  flex: 0 0 42px !important;
+}
+
+button[aria-label="Start Persian voice dictation"],
+button[aria-label="Stop Persian voice dictation"],
+button[aria-label="Send message"] {
+  margin-inline-start: 4px;
+}
+
+/* Powered-on relay uses a soft matte green ring and matching power glyph. */
+button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::before,
+button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::before {
+  border-color: #9dc9a8 !important;
+  background-color: #315a40 !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23b5d8bd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E") !important;
+  box-shadow: 0 0 12px rgba(157, 201, 168, 0.48), 0 0 24px rgba(157, 201, 168, 0.2) !important;
+}
+
+button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::after,
+button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::after {
+  color: #b5d8bd !important;
+  text-shadow: 0 0 7px rgba(157, 201, 168, 0.55) !important;
+}
