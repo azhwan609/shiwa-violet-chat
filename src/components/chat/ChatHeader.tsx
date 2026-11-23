@@ -12,7 +12,7 @@ type Props = {
 };
 
 const iconBtn =
-  "grid h-9 w-9 shrink-0 place-items-center rounded-full text-primary transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#8B5CF6] transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export const ChatHeader = memo(function ChatHeader({
   contact,
@@ -22,7 +22,7 @@ export const ChatHeader = memo(function ChatHeader({
   onSettings,
 }: Props) {
   return (
-    <header className="pt-safe-header relative z-10 bg-background">
+    <header className="pt-safe-header relative z-10 bg-black">
       <div className="flex h-12 items-center ps-[8px] pe-[11px]">
         <button type="button" aria-label="Back" onClick={onBack} className={cn(iconBtn, "w-9")}>
           <BackIcon size={27} className="rtl:-scale-x-100" />

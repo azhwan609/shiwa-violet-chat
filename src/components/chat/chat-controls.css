@@ -1,25 +1,19 @@
-/* Match the uploaded toolbar reference: blue round mic/VPN controls and a wide Send pill. */
+/* Compact controls sized and colored to match the supplied SHIWA chat reference. */
 button[aria-label="Turn on secure VPN relay"],
 button[aria-label="Turn off secure VPN relay"],
 button[aria-label="Start Persian voice dictation"],
 button[aria-label="Stop Persian voice dictation"] {
-  width: 54px !important;
-  height: 54px !important;
-  flex: 0 0 54px !important;
+  width: 48px !important;
+  height: 48px !important;
+  flex: 0 0 48px !important;
   margin: 0 !important;
-  border: 0 !important;
   border-radius: 50% !important;
-  background: #0876df !important;
-  color: #fff !important;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 7px 18px rgba(8,118,223,.26) !important;
+  background: #0084ff !important;
+  box-shadow: none !important;
 }
 
-/* Match reference order: voice dictation, VPN, then Send. */
 button[aria-label="Start Persian voice dictation"],
-button[aria-label="Stop Persian voice dictation"] {
-  order: 1;
-}
-
+button[aria-label="Stop Persian voice dictation"] { order: 1; }
 button[aria-label="Turn on secure VPN relay"],
 button[aria-label="Turn off secure VPN relay"] {
   order: 2;
@@ -34,24 +28,24 @@ button[aria-label="Turn off secure VPN relay"] {
 
 button[aria-label="Start Persian voice dictation"] svg,
 button[aria-label="Stop Persian voice dictation"] svg {
-  width: 27px;
-  height: 27px;
+  width: 22px;
+  height: 22px;
+  color: #fff;
   stroke-width: 2.2;
 }
 
-/* Power mark sits above the VPN caption, within the blue circle. */
 button[aria-label="Turn on secure VPN relay"]::before,
 button[aria-label="Turn off secure VPN relay"]::before {
   content: "";
   position: absolute;
-  top: 7px !important;
+  top: 5px !important;
   left: 50% !important;
-  width: 27px !important;
-  height: 27px !important;
+  width: 22px !important;
+  height: 22px !important;
   transform: translateX(-50%) !important;
   border: 0 !important;
   border-radius: 0 !important;
-  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='29' height='29' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E") center / contain no-repeat !important;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E") center / contain no-repeat !important;
   box-shadow: none !important;
 }
 
@@ -61,65 +55,59 @@ button[aria-label="Turn off secure VPN relay"]::after {
   position: absolute !important;
   left: 0 !important;
   right: 0 !important;
-  bottom: 6px !important;
+  bottom: 4px !important;
   width: 100% !important;
-  color: #111827 !important;
-  font-size: 12px !important;
+  color: #000 !important;
+  font-size: 10px !important;
   font-weight: 900 !important;
-  line-height: 12px !important;
-  letter-spacing: 0.04em !important;
+  line-height: 11px !important;
+  letter-spacing: .02em !important;
   text-align: center !important;
   text-shadow: none !important;
 }
 
 button[aria-label="Turn on secure VPN relay"][aria-pressed="true"],
-button[aria-label="Turn off secure VPN relay"][aria-pressed="true"] {
-  animation: vpn-blue-pulse 2.4s ease-in-out infinite;
-}
+button[aria-label="Turn off secure VPN relay"][aria-pressed="true"] { filter: brightness(.88); }
 
 button[aria-label="Send message"].send-pill {
   order: 3;
-  width: 120px;
-  height: 54px;
-  flex: 0 0 120px;
-  margin-inline-start: 4px;
+  width: 96px !important;
+  height: 48px !important;
+  flex: 0 0 96px !important;
+  margin: 0 !important;
   border: 0;
   border-radius: 9999px;
-  background: #0876df;
+  background: #0084ff;
   color: #fff;
-  font-size: 20px;
+  font-size: 17px;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: -0.01em;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 7px 18px rgba(8,118,223,.28);
-  transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease;
+  box-shadow: none;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
 
-button[aria-label="Send message"].send-pill:not(:disabled):hover {
-  filter: brightness(1.08);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 9px 22px rgba(8,118,223,.36);
-}
+button[aria-label="Send message"].send-pill:not(:disabled):active { transform: scale(.96); }
+button[aria-label="Send message"].send-pill:disabled { cursor: default; opacity: .75; }
 
-button[aria-label="Send message"].send-pill:not(:disabled):active {
-  transform: scale(.96);
-}
-
-button[aria-label="Send message"].send-pill:disabled {
-  cursor: default;
-  opacity: .82;
-  filter: saturate(.88);
-}
-
-@keyframes vpn-blue-pulse {
-  0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 7px 18px rgba(8,118,223,.26); }
-  50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 8px 22px rgba(8,118,223,.42), 0 0 18px rgba(8,118,223,.18); }
+@media (max-width: 375px) {
+  button[aria-label="Turn on secure VPN relay"],
+  button[aria-label="Turn off secure VPN relay"],
+  button[aria-label="Start Persian voice dictation"],
+  button[aria-label="Stop Persian voice dictation"] {
+    width: 42px !important;
+    height: 42px !important;
+    flex-basis: 42px !important;
+  }
+  button[aria-label="Send message"].send-pill {
+    width: 72px !important;
+    flex-basis: 72px !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   button[aria-label="Turn on secure VPN relay"],
   button[aria-label="Turn off secure VPN relay"],
-  button[aria-label="Send message"].send-pill {
-    animation: none !important;
-    transition: none !important;
-  }
+  button[aria-label="Start Persian voice dictation"],
+  button[aria-label="Stop Persian voice dictation"],
+  button[aria-label="Send message"].send-pill { transition: none !important; }
 }

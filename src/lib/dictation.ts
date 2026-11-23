@@ -35,7 +35,7 @@ export function mergeTranscript(prev: string, next: string): string {
   if (bn.length <= an.length && tail === bn.join(" ")) return a.join(" ");
 
   if (bn.length >= an.length && bn.slice(0, an.length).join(" ") === an.join(" ")) {
-    return collapseRepeats(b).join(" ");
+    return collapseRepeats([...a, ...b.slice(a.length)]).join(" ");
   }
 
   let overlap = 0;

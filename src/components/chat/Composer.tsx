@@ -32,7 +32,7 @@ type Props = {
 };
 
 const toolBtn =
-  "grid h-8 w-8 shrink-0 place-items-center rounded-full text-primary transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "grid h-7 w-7 shrink-0 place-items-center rounded-full text-[#8B5CF6] transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Owns its own draft state so typing never re-renders the transcript. */
 export const Composer = memo(function Composer(p: Props) {
@@ -56,7 +56,7 @@ export const Composer = memo(function Composer(p: Props) {
     const el = input.current;
     if (!el) return;
     el.style.height = "0px";
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 84), 288)}px`;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 52), 288)}px`;
   }, [text]);
 
   useEffect(() => {
@@ -164,7 +164,7 @@ export const Composer = memo(function Composer(p: Props) {
   const timerLabel = SELF_DESTRUCT_OPTIONS.find((o) => o.seconds === p.timerSeconds)?.label;
 
   return (
-    <div className="pb-safe-toolbar relative z-10 bg-background px-[11px] pt-2">
+    <div className="pb-safe-toolbar relative z-10 bg-black px-3 pt-2">
       {p.replyTo && (
         <div className="mb-2 flex items-center gap-2.5 rounded-[16px] bg-composer py-2 ps-3 pe-1.5">
           <div className="min-w-0 flex-1 border-s-[3px] border-primary ps-2.5">
@@ -184,18 +184,18 @@ export const Composer = memo(function Composer(p: Props) {
           <button type="button" aria-label="Send voice message" onClick={() => stopRecording(false)} className="grid h-8 w-8 shrink-0 place-items-center text-primary active:scale-90">Voice</button>
         </div>
       ) : (
-        <div className="flex min-h-[92px] items-end rounded-[26px] bg-composer ps-4 pe-[7px] shadow-[inset_0_1px_0_rgba(255,255,255,.03)]">
-          <textarea ref={input} rows={1} dir="auto" value={text} enterKeyHint={p.enterToSend ? "send" : "enter"} autoCapitalize="sentences" spellCheck onChange={(e) => { setText(e.target.value); p.onTyping?.(e.target.value); }} onKeyDown={onKey} placeholder="Message" aria-label="Message" className="scrollbar-none min-h-[84px] max-h-[288px] min-w-0 flex-1 resize-none touch-pan-y transform-gpu bg-transparent py-3 text-[17px] leading-7 text-foreground outline-none placeholder:text-muted-foreground" />
-          <div className="flex h-[56px] shrink-0 items-center ps-2">
+        <div className="flex min-h-[54px] items-center rounded-full border border-white/[0.03] bg-[#16161A] ps-5 pe-3">
+          <textarea ref={input} rows={1} dir="auto" value={text} enterKeyHint={p.enterToSend ? "send" : "enter"} autoCapitalize="sentences" spellCheck onChange={(e) => { setText(e.target.value); p.onTyping?.(e.target.value); }} onKeyDown={onKey} placeholder="Message" aria-label="Message" className="scrollbar-none min-h-[52px] max-h-[288px] min-w-0 flex-1 resize-none touch-pan-y transform-gpu bg-transparent py-3 text-[16px] leading-6 text-foreground outline-none placeholder:text-[#757580]" />
+          <div className="flex h-[54px] shrink-0 items-center ps-2">
             <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
-              <PopoverTrigger asChild><button type="button" aria-label="Emoji" className="grid h-8 w-8 place-items-center text-primary active:scale-90"><SmileyIcon size={28} /></button></PopoverTrigger>
+              <PopoverTrigger asChild><button type="button" aria-label="Emoji" className="grid h-8 w-8 place-items-center text-[#8B5CF6] active:scale-90"><SmileyIcon size={24} /></button></PopoverTrigger>
               <PopoverContent side="top" align="end" sideOffset={12} onOpenAutoFocus={(e) => e.preventDefault()} className="w-[320px] rounded-2xl border-border bg-popover p-1"><EmojiPicker onPick={insertEmoji} /></PopoverContent>
             </Popover>
           </div>
         </div>
       )}
 
-      <div className="mt-[15px] flex items-center gap-3">
+      <div className="mt-3 flex items-center justify-between gap-1.5">
         <Popover open={plusOpen} onOpenChange={setPlusOpen}>
           <PopoverTrigger asChild><button type="button" aria-label="Attach" className={cn(toolBtn, "relative") }><PlusCircleIcon size={27} />{p.timerSeconds > 0 && <span className="absolute -end-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-foreground text-background"><Timer size={10} /></span>}</button></PopoverTrigger>
           <PopoverContent side="top" align="start" sideOffset={10} className="w-60 rounded-2xl border-border bg-popover p-1.5">
@@ -205,13 +205,13 @@ export const Composer = memo(function Composer(p: Props) {
             {SELF_DESTRUCT_OPTIONS.map((o) => <button key={o.seconds} type="button" onClick={() => { p.onTimerChange(o.seconds); setPlusOpen(false); toast(o.seconds ? `New messages self-destruct after ${o.label}` : "Self-destruct timer off"); }} className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-start text-[15px] hover:bg-accent">{o.label}{p.timerSeconds === o.seconds && <Check size={16} className="text-primary" />}</button>)}
           </PopoverContent>
         </Popover>
-        <button type="button" aria-label="Camera" onClick={() => cameraInput.current?.click()} className={toolBtn}><CameraIcon size={29} /></button>
-        <button type="button" aria-label="Gallery" onClick={() => galleryInput.current?.click()} className={toolBtn}><GalleryIcon size={27} /></button>
-        <button type="button" aria-label="Voice message" onClick={startRecording} disabled={recStart !== null} className={toolBtn}><MicIcon size={28} /></button>
+        <button type="button" aria-label="Camera" onClick={() => cameraInput.current?.click()} className={toolBtn}><CameraIcon size={26} /></button>
+        <button type="button" aria-label="Gallery" onClick={() => galleryInput.current?.click()} className={toolBtn}><GalleryIcon size={26} /></button>
+        <button type="button" aria-label="Voice message" onClick={startRecording} disabled={recStart !== null} className={toolBtn}><MicIcon size={26} /></button>
         {timerLabel && p.timerSeconds > 0 && <span className="text-xs text-muted-foreground">Timer · {timerLabel}</span>}
 
-        <button type="button" aria-label={p.relayOn ? "Turn off secure VPN relay" : "Turn on secure VPN relay"} aria-pressed={!!p.relayOn} title={p.autoRelay ? "VPN relay on automatically" : p.relayOn ? "VPN relay on" : "VPN relay off"} onClick={p.onRelayToggle} onMouseDown={(event) => event.preventDefault()} className={cn("ms-auto grid h-9 w-9 shrink-0 place-items-center rounded-full border bg-background text-[10px] font-black tracking-[.04em] transition active:scale-90", p.relayOn ? "border-emerald-400/80 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,.55)] ring-2 ring-emerald-400/25" : "border-primary/50 text-primary hover:bg-primary/10")}>VPN</button>
-        <button type="button" aria-label={p.voiceTyping ? "Stop Persian voice dictation" : "Start Persian voice dictation"} aria-pressed={!!p.voiceTyping} title={p.voiceTyping ? "Stop dictation" : "Persian voice dictation"} onClick={p.onToggleVoiceTyping} onMouseDown={(event) => event.preventDefault()} className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full border transition active:scale-90", p.voiceTyping ? "border-primary/70 bg-primary/20 text-primary shadow-[0_0_16px_rgba(108,56,255,.5)]" : "border-primary/50 bg-background text-primary hover:bg-primary/10")}>{p.voiceTyping ? <MicOff size={17} /> : <Mic size={17} />}</button>
+        <button type="button" aria-label={p.relayOn ? "Turn off secure VPN relay" : "Turn on secure VPN relay"} aria-pressed={!!p.relayOn} title={p.autoRelay ? "VPN relay on automatically" : p.relayOn ? "VPN relay on" : "VPN relay off"} onClick={p.onRelayToggle} onMouseDown={(event) => event.preventDefault()} className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-full border-0 bg-[#0084FF] text-[10px] font-black tracking-[.04em] text-black transition active:scale-90", p.relayOn ? "ring-2 ring-[#0084FF]/35" : "")}>VPN</button>
+        <button type="button" aria-label={p.voiceTyping ? "Stop Persian voice dictation" : "Start Persian voice dictation"} aria-pressed={!!p.voiceTyping} title={p.voiceTyping ? "Stop dictation" : "Persian voice dictation"} onClick={p.onToggleVoiceTyping} onMouseDown={(event) => event.preventDefault()} className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-full border-0 bg-[#0084FF] text-white transition active:scale-90", p.voiceTyping ? "ring-2 ring-white/40" : "")}>{p.voiceTyping ? <MicOff size={17} /> : <Mic size={17} />}</button>
         <button type="button" aria-label="Send message" title="Send message" onClick={send} onMouseDown={(event) => event.preventDefault()} disabled={!text.trim()} className="send-pill shrink-0 select-none">Send</button>
       </div>
 
