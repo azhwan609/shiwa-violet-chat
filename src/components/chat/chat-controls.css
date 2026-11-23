@@ -1,4 +1,4 @@
-/* Consistent touch targets and spacing for the VPN, dictation, and send actions. */
+/* Consistent touch targets for the VPN, dictation, and send actions. */
 button[aria-label="Turn on secure VPN relay"],
 button[aria-label="Turn off secure VPN relay"],
 button[aria-label="Start Persian voice dictation"],
@@ -9,23 +9,44 @@ button[aria-label="Send message"] {
   flex: 0 0 42px !important;
 }
 
+/* A tiny gap keeps the utility controls separate from the send button. */
 button[aria-label="Start Persian voice dictation"],
-button[aria-label="Stop Persian voice dictation"],
-button[aria-label="Send message"] {
-  margin-inline-start: 4px;
+button[aria-label="Stop Persian voice dictation"] {
+  margin-inline-end: 4px;
 }
 
-/* Powered-on relay uses a soft matte green ring and matching power glyph. */
+button[aria-label="Send message"] {
+  margin-inline-start: 2px;
+}
+
+/* Soft original-violet pulse while the VPN relay is on. */
 button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::before,
 button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::before {
-  border-color: #9dc9a8 !important;
-  background-color: #315a40 !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23b5d8bd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E") !important;
-  box-shadow: 0 0 12px rgba(157, 201, 168, 0.48), 0 0 24px rgba(157, 201, 168, 0.2) !important;
+  border-color: #a78bfa !important;
+  background-color: #6c38ff !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E") !important;
+  animation: vpn-soft-pulse 2.4s ease-in-out infinite;
 }
 
 button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::after,
 button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::after {
-  color: #b5d8bd !important;
-  text-shadow: 0 0 7px rgba(157, 201, 168, 0.55) !important;
+  color: #c4b5fd !important;
+  text-shadow: 0 0 7px rgba(167, 139, 250, 0.65) !important;
+}
+
+@keyframes vpn-soft-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 12px rgba(108, 56, 255, 0.58), 0 0 22px rgba(108, 56, 255, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(108, 56, 255, 0.78), 0 0 28px rgba(108, 56, 255, 0.32);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::before,
+  button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::before {
+    animation: none;
+  }
 }
