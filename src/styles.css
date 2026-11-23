@@ -1,6 +1,4 @@
-/*
- * Tailwind v4 entry. Remote font stylesheets are linked from src/routes/__root.tsx.
- */
+/* Tailwind v4 entry. Remote font stylesheets are linked from src/routes/__root.tsx. */
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
@@ -78,14 +76,12 @@
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 12%);
   --ring: oklch(0.541 0.268 285.1);
-
   --composer: oklch(0.215 0 0);
   --bubble-in: #EFEFE8;
   --bubble-out: #4A6E58;
   --quote: oklch(1 0 0 / 14%);
   --online: oklch(0.78 0.19 150);
   --recording: oklch(0.63 0.22 25);
-
   --chart-1: oklch(0.541 0.268 285.1);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -99,18 +95,13 @@
   --sidebar-accent-foreground: oklch(1 0 0);
   --sidebar-border: oklch(1 0 0 / 9%);
   --sidebar-ring: oklch(0.541 0.268 285.1);
-
   --chat-font: "Vazirmatn";
   --chat-size: 17px;
 }
 
 @layer base {
-  * {
-    border-color: var(--color-border);
-  }
-
-  html,
-  body {
+  * { border-color: var(--color-border); }
+  html, body {
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
@@ -120,93 +111,93 @@
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior: none;
   }
-
-  input,
-  textarea,
-  button {
-    font: inherit;
-  }
+  input, textarea, button { font: inherit; }
 }
 
-.chat-bubble {
-  isolation: isolate;
-}
-
+.chat-bubble { isolation: isolate; }
 .chat-bubble-in {
   background: #EFEFE8;
-  box-shadow:
-    inset 1px 2px 3px rgba(255, 255, 255, 0.8),
-    inset -2px -2px 5px rgba(0, 0, 0, 0.12),
-    0 4px 14px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 1px 2px 3px rgba(255,255,255,.8), inset -2px -2px 5px rgba(0,0,0,.12), 0 4px 14px rgba(0,0,0,.4);
 }
-
 .chat-bubble-out {
   background: #4A6E58;
-  box-shadow:
-    inset 1px 2px 3px rgba(255, 255, 255, 0.25),
-    inset -2px -2px 5px rgba(0, 0, 0, 0.35),
-    0 4px 14px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 1px 2px 3px rgba(255,255,255,.25), inset -2px -2px 5px rgba(0,0,0,.35), 0 4px 14px rgba(0,0,0,.4);
 }
+.chat-bubble::before { content: ""; position: absolute; z-index: -1; bottom: 3px; width: 18px; height: 18px; }
+.chat-bubble-in::before { inset-inline-start: -4px; background: #EFEFE8; border-end-start-radius: 16px; box-shadow: -2px 3px 7px rgba(0,0,0,.18); transform: rotate(-12deg); }
+.chat-bubble-out::before { inset-inline-end: -4px; background: #4A6E58; border-end-end-radius: 16px; box-shadow: 2px 3px 7px rgba(0,0,0,.25); transform: rotate(12deg); }
 
-.chat-bubble::before {
+/* Compact, ring-lit VPN power control; keep its accessible label in the button markup. */
+button[aria-label="Turn on secure VPN relay"],
+button[aria-label="Turn off secure VPN relay"] {
+  position: relative;
+  display: grid !important;
+  width: 42px !important;
+  height: 48px !important;
+  flex: 0 0 42px !important;
+  place-items: center;
+  overflow: visible;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  background: transparent !important;
+  padding: 0 !important;
+  color: transparent !important;
+  font-size: 0 !important;
+  box-shadow: none !important;
+}
+button[aria-label="Turn on secure VPN relay"]::before,
+button[aria-label="Turn off secure VPN relay"]::before {
   content: "";
   position: absolute;
-  z-index: -1;
-  bottom: 3px;
-  width: 18px;
-  height: 18px;
+  top: 0;
+  left: 3px;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid rgba(108,56,255,.55);
+  border-radius: 50%;
+  background-color: #050407;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23a78bfa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow: 0 0 9px rgba(108,56,255,.25);
+  transition: background-color .18s ease, box-shadow .18s ease, border-color .18s ease;
 }
-
-.chat-bubble-in::before {
-  inset-inline-start: -4px;
-  background: #EFEFE8;
-  border-end-start-radius: 16px;
-  box-shadow: -2px 3px 7px rgba(0, 0, 0, 0.18);
-  transform: rotate(-12deg);
+button[aria-label="Turn on secure VPN relay"]::after,
+button[aria-label="Turn off secure VPN relay"]::after {
+  content: "VPN";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  color: #a78bfa;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .16em;
+  line-height: 10px;
+  text-align: center;
+  text-shadow: 0 0 8px rgba(108,56,255,.8);
 }
-
-.chat-bubble-out::before {
-  inset-inline-end: -4px;
-  background: #4A6E58;
-  border-end-end-radius: 16px;
-  box-shadow: 2px 3px 7px rgba(0, 0, 0, 0.25);
-  transform: rotate(12deg);
+button[aria-label="Turn on secure VPN relay"]:hover::before,
+button[aria-label="Turn off secure VPN relay"]:hover::before { border-color: #a78bfa; }
+button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::before,
+button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::before {
+  border: 2px solid #a78bfa;
+  background-color: #6C38FF;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E");
+  box-shadow: 0 0 18px rgba(108,56,255,.9), 0 0 32px rgba(108,56,255,.45);
 }
+button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::after,
+button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::after { color: #c4b5fd; }
 
-@utility pt-safe-header {
-  padding-top: calc(env(safe-area-inset-top, 0px) + 1.125rem);
-}
-
-@utility pb-safe-toolbar {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
-}
-
-@utility scrollbar-none {
-  scrollbar-width: none;
-  &::-webkit-scrollbar {
-    display: none;
-  }
-}
-
+@utility pt-safe-header { padding-top: calc(env(safe-area-inset-top, 0px) + 1.125rem); }
+@utility pb-safe-toolbar { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem); }
+@utility scrollbar-none { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
 @keyframes vpn-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 70%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 10px color-mix(in oklab, var(--primary) 0%, transparent);
-  }
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 70%, transparent); }
+  100% { box-shadow: 0 0 0 10px color-mix(in oklab, var(--primary) 0%, transparent); }
 }
-
-@utility animate-vpn-pulse {
-  animation: vpn-pulse 1.1s ease-out infinite;
-}
-
-@keyframes rec-blink {
-  50% {
-    opacity: 0.25;
-  }
-}
-
-@utility animate-rec-blink {
-  animation: rec-blink 1s steps(2, start) infinite;
-}
+@utility animate-vpn-pulse { animation: vpn-pulse 1.1s ease-out infinite; }
+@keyframes rec-blink { 50% { opacity: .25; } }
+@utility animate-rec-blink { animation: rec-blink 1s steps(2,start) infinite; }
