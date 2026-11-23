@@ -168,7 +168,7 @@ export const Composer = memo(function Composer(p: Props) {
       {p.replyTo && (
         <div className="mb-2 flex items-center gap-2.5 rounded-[16px] bg-composer py-2 ps-3 pe-1.5">
           <div className="min-w-0 flex-1 border-s-[3px] border-primary ps-2.5">
-            <div className="text-[13px] font-bold text-primary">Reply to {p.replyTo.from === "me" ? "yourself" : p.replyName}</div>
+            <div className="text-[13px] font-bold text-primary">Reply to {p.replyTo.from === "ai" ? "هوش مصنوعی SHIWA" : p.replyTo.from === "me" ? "yourself" : p.replyName}</div>
             <div dir="auto" className="truncate text-[13px] text-muted-foreground">{p.replyTo.preview}</div>
           </div>
           <button type="button" aria-label="Cancel reply" onClick={p.onCancelReply} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground"><X size={18} /></button>

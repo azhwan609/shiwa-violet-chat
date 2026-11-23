@@ -3,11 +3,11 @@
 export type MessageKind = "text" | "image" | "audio" | "file";
 export type MessageStatus = "queued" | "sent" | "seen" | "failed";
 
-export type ReplyRef = { id: string; from: "me" | "them"; preview: string };
+export type ReplyRef = { id: string; from: "me" | "them" | "ai"; preview: string };
 
 export type ChatMessage = {
   id: string;
-  from: "me" | "them";
+  from: "me" | "them" | "ai";
   kind: MessageKind;
   text?: string | undefined;
   mediaUrl?: string | undefined;
@@ -18,6 +18,8 @@ export type ChatMessage = {
   status: MessageStatus;
   /** Epoch ms after which the message self-destructs. */
   expiresAt?: number | undefined;
+  /** Room-level AI Friend on/off event; hidden from the visible transcript. */
+  aiMode?: boolean | undefined;
 };
 
 export type ChatAction =

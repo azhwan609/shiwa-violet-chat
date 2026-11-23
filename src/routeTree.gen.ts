@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiShiwaAiRouteImport } from './routes/api/shiwa/ai'
 import { Route as ApiShiwaDeviceRelayRouteImport } from './routes/api/shiwa/device-relay'
 import { Route as ApiShiwaRelayRouteImport } from './routes/api/shiwa/relay'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiShiwaAiRoute = ApiShiwaAiRouteImport.update({
+  id: '/api/shiwa/ai',
+  path: '/api/shiwa/ai',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiShiwaDeviceRelayRoute = ApiShiwaDeviceRelayRouteImport.update({
@@ -31,30 +37,40 @@ const ApiShiwaRelayRoute = ApiShiwaRelayRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/shiwa/ai': typeof ApiShiwaAiRoute
   '/api/shiwa/device-relay': typeof ApiShiwaDeviceRelayRoute
   '/api/shiwa/relay': typeof ApiShiwaRelayRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/shiwa/ai': typeof ApiShiwaAiRoute
   '/api/shiwa/device-relay': typeof ApiShiwaDeviceRelayRoute
   '/api/shiwa/relay': typeof ApiShiwaRelayRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/shiwa/ai': typeof ApiShiwaAiRoute
   '/api/shiwa/device-relay': typeof ApiShiwaDeviceRelayRoute
   '/api/shiwa/relay': typeof ApiShiwaRelayRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/shiwa/device-relay' | '/api/shiwa/relay'
+  fullPaths:
+    '/' | '/api/shiwa/ai' | '/api/shiwa/device-relay' | '/api/shiwa/relay'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/shiwa/device-relay' | '/api/shiwa/relay'
-  id: '__root__' | '/' | '/api/shiwa/device-relay' | '/api/shiwa/relay'
+  to: '/' | '/api/shiwa/ai' | '/api/shiwa/device-relay' | '/api/shiwa/relay'
+  id:
+    | '__root__'
+    | '/'
+    | '/api/shiwa/ai'
+    | '/api/shiwa/device-relay'
+    | '/api/shiwa/relay'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiShiwaAiRoute: typeof ApiShiwaAiRoute
   ApiShiwaDeviceRelayRoute: typeof ApiShiwaDeviceRelayRoute
   ApiShiwaRelayRoute: typeof ApiShiwaRelayRoute
 }
@@ -66,6 +82,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shiwa/ai': {
+      id: '/api/shiwa/ai'
+      path: '/api/shiwa/ai'
+      fullPath: '/api/shiwa/ai'
+      preLoaderRoute: typeof ApiShiwaAiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/shiwa/device-relay': {
@@ -87,6 +110,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiShiwaAiRoute: ApiShiwaAiRoute,
   ApiShiwaDeviceRelayRoute: ApiShiwaDeviceRelayRoute,
   ApiShiwaRelayRoute: ApiShiwaRelayRoute,
 }

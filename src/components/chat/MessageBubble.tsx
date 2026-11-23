@@ -1,5 +1,5 @@
 import { memo, useRef, useState, type PointerEvent } from "react";
-import { AlertCircle, Check, CheckCheck, Clock3, FileText, Reply, Timer } from "lucide-react";
+import { AlertCircle, Bot, Check, CheckCheck, Clock3, FileText, Reply, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/lib/chat-state";
 import { AudioPlayer } from "./AudioPlayer";
@@ -17,6 +17,7 @@ const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2
 
 export const MessageBubble = memo(function MessageBubble({ message, contactName, onReply }: Props) {
   const mine = message.from === "me";
+  const fromAi = message.from === "ai";
   const [dx, setDx] = useState(0);
   const start = useRef<{ x: number; y: number; axis: "h" | "v" | null } | null>(null);
 
@@ -62,11 +63,23 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
         className={cn(
           "chat-bubble relative max-w-[80%] rounded-[24px] px-3.5 py-2 transition-transform",
           dx ? "duration-0" : "duration-200",
-          mine ? "chat-bubble-out text-white" : "chat-bubble-in text-[#18181B]",
+          mine
+            ? "chat-bubble-out text-white"
+            : fromAi
+              ? "border border-[#8B5CF6]/50 bg-[#241B36] text-white shadow-[0_0_18px_rgba(139,92,246,.14)]"
+              : "chat-bubble-in text-[#18181B]",
           message.kind === "image" && "p-1.5",
         )}
         style={{ transform: `translateX(${dx}px)` }}
       >
+        {fromAi && (
+          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-violet-300">
+            <span className="grid h-5 w-5 place-items-center rounded-full bg-[#8B5CF6]/20 ring-1 ring-[#8B5CF6]/60">
+              <Bot size={13} aria-hidden="true" />
+            </span>
+            هوش مصنوعی SHIWA
+          </div>
+        )}
         {message.replyTo && (
           <div
             className={cn(
@@ -76,7 +89,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
             )}
           >
             <div className={cn("font-bold", mine ? "text-white" : "text-[#476C55]")}>
-              {message.replyTo.from === "me" ? "You" : contactName}
+              {message.replyTo.from === "ai" ? "هوش مصنوعی SHIWA" : message.replyTo.from === "me" ? "You" : contactName}
             </div>
             <div dir="auto" className="line-clamp-2 opacity-85">{message.replyTo.preview}</div>
           </div>
@@ -118,7 +131,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
         <div
           className={cn(
             "mt-0.5 flex items-center justify-end gap-1 text-[11px]",
-            mine ? "text-white/75" : "text-[#52525B]",
+            mine || fromAi ? "text-white/70" : "text-[#52525B]",
             message.kind === "image" && "px-2 pb-0.5",
           )}
         >

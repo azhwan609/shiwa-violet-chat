@@ -51,8 +51,9 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
   const originalTitle = useRef<string | null>(null);
   const serviceWorkerRegistration = useRef<Promise<ServiceWorkerRegistration> | null>(null);
 
-  const start = Math.max(0, messages.length - visible);
-  const shown = messages.slice(start);
+  const visibleMessages = messages.filter((message) => message.aiMode === undefined);
+  const start = Math.max(0, visibleMessages.length - visible);
+  const shown = visibleMessages.slice(start);
 
   useLayoutEffect(() => {
     const element = scroller.current;

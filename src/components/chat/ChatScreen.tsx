@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { Bot } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -14,6 +15,8 @@ import {
   createPhotoThumbnail,
   DeviceRelayError,
   requestDeviceRelay,
+  requestDeviceAi,
+  requestShiwaAi,
   requestShiwaRelay,
   RELAY_MAX_FILE_BYTES,
   retryBackoffMs,
@@ -21,6 +24,7 @@ import {
   type DeviceRelayRow,
 } from "@/lib/shiwa.functions";
 import { mergeTranscript } from "@/lib/dictation";
+import { aiModeFromStoredMessage, isAiMessageId, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
 import { RealtimeReadinessGate } from "@/lib/realtime-readiness";
 import { CallOverlay, type CallKind } from "./CallOverlay";
 import { ChatHeader } from "./ChatHeader";
@@ -165,11 +169,14 @@ async function messageFromRow(row: StoredMessage, currentUserId: string): Promis
       mediaUrl = row.media_path;
     }
   }
+  const aiMode = aiModeFromStoredMessage(row.client_id, row.body);
+  const fromAi = aiMode !== null || isAiMessageId(row.client_id);
   return {
     id: row.client_id || row.id,
-    from: row.sender_id === currentUserId ? "me" : "them",
+    from: fromAi ? "ai" : row.sender_id === currentUserId ? "me" : "them",
     kind,
-    text: row.body ?? undefined,
+    text: aiMode !== null ? undefined : row.body ?? undefined,
+    aiMode: aiMode ?? undefined,
     mediaUrl,
     fileName: row.file_name ?? undefined,
     durationMs: row.duration_ms ?? undefined,
@@ -181,12 +188,15 @@ async function messageFromRow(row: StoredMessage, currentUserId: string): Promis
 
 function messageFromRelayRow(row: DeviceRelayRow, myDeviceId: string | null): ChatMessage {
   const mine = row.sender_device === myDeviceId;
+  const aiMode = aiModeFromStoredMessage(row.client_id, row.body);
+  const fromAi = aiMode !== null || isAiMessageId(row.client_id);
   return {
     id: row.client_id,
-    from: mine ? "me" : "them",
+    from: fromAi ? "ai" : mine ? "me" : "them",
     kind:
       row.kind === "image" || row.kind === "file" || row.kind === "audio" ? row.kind : "text",
-    text: row.body ?? undefined,
+    text: aiMode !== null ? undefined : row.body ?? undefined,
+    aiMode: aiMode ?? undefined,
     mediaUrl: row.media_url ?? undefined,
     fileName: row.file_name ?? undefined,
     durationMs: row.duration_ms ?? undefined,
@@ -203,7 +213,10 @@ function readLocalMessages(): ChatMessage[] {
     const parsed: unknown = JSON.parse(raw);
     const clearedAt = readClearedAt();
     return Array.isArray(parsed)
-      ? (parsed as ChatMessage[]).filter((message) => message.createdAt > clearedAt)
+      ? (parsed as ChatMessage[]).filter(
+          (message) =>
+            message.createdAt > clearedAt && message.from !== "ai" && message.aiMode === undefined,
+        )
       : [];
   } catch {
     return [];
@@ -285,11 +298,16 @@ export function ChatScreen() {
   const outgoingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const incomingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [partnerTyping, setPartnerTyping] = useState(false);
+  const [aiActive, setAiActive] = useState(false);
+  const [aiTyping, setAiTyping] = useState(false);
+  const [aiToggleBusy, setAiToggleBusy] = useState(false);
+  const aiTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [relayMode, setRelayMode] = useState(false);
   /** True when the room's Realtime WebSocket is blocked or failed; triggers automatic relay. */
   const [realtimeDown, setRealtimeDown] = useState(false);
   const roomRef = useRef(room);
   roomRef.current = room;
+  const lastRoomIdRef = useRef<string | null>(room?.id ?? null);
   const deviceRelayIdRef = useRef<string | null>(null);
   const deviceRegistrationRef = useRef<Promise<boolean> | null>(null);
   const dismissedRelayRoomRef = useRef<string | null>(null);
@@ -371,7 +389,7 @@ export function ChatScreen() {
       .from("messages")
       .select("*")
       .eq("room_id", nextRoom.id)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(500);
     if (error) {
       toast.error("Could not load message history.");
@@ -380,10 +398,11 @@ export function ChatScreen() {
     const local = readLocalMessages();
     const clearedAt = readClearedAt();
     const remote = await Promise.all(
-      (data as StoredMessage[])
+      (data as StoredMessage[]).reverse()
         .filter((row) => Date.parse(row.created_at) > clearedAt)
         .map((row) => messageFromRow(row, currentUserId)),
     );
+    if (roomRef.current?.id !== nextRoom.id) return;
     dispatch({
       type: "hydrate",
       messages: chatReducer(local, { type: "hydrate", messages: remote }),
@@ -698,6 +717,15 @@ export function ChatScreen() {
           incomingTypingTimeoutRef.current = setTimeout(() => setPartnerTyping(false), 2_000);
         }
       })
+      .on("broadcast", { event: "ai-typing" }, ({ payload }) => {
+        const typing = payload as { senderId?: string; typing?: boolean };
+        if (typing.senderId === ownDeviceId) return;
+        if (aiTypingTimeoutRef.current) clearTimeout(aiTypingTimeoutRef.current);
+        setAiTyping(Boolean(typing.typing));
+        if (typing.typing) {
+          aiTypingTimeoutRef.current = setTimeout(() => setAiTyping(false), 35_000);
+        }
+      })
       .subscribe((status) => {
         gate.update(status);
         if (status === "SUBSCRIBED") {
@@ -936,9 +964,51 @@ export function ChatScreen() {
   }, []);
 
   useEffect(() => {
+    const active = latestAiMode(messages);
+    if (active !== null) setAiActive(active);
+  }, [messages]);
+
+  useEffect(() => {
+    const nextRoomId = room?.id ?? null;
+    if (lastRoomIdRef.current && lastRoomIdRef.current !== nextRoomId) {
+      dispatch({ type: "clear" });
+      setReplyTo(null);
+    }
+    lastRoomIdRef.current = nextRoomId;
+    setAiActive(false);
+    setAiTyping(false);
+    if (aiTypingTimeoutRef.current) clearTimeout(aiTypingTimeoutRef.current);
+  }, [room?.id]);
+
+  useEffect(() => {
+    if (!room || (!room.relay && (!userId || room.id.startsWith("local-pair-")))) return;
+    let active = true;
+    void (async () => {
+      try {
+        const result = room.relay
+          ? await requestDeviceAi<{ active: boolean }>({ action: "status", roomId: room.id })
+          : await (async () => {
+              const { data: auth } = await supabase.auth.getSession();
+              const token = auth.session?.access_token;
+              if (!token) throw new Error("Sign in again to use AI Friend in this room.");
+              return requestShiwaAi<{ active: boolean }>({ action: "status", roomId: room.id }, token);
+            })();
+        if (active && roomRef.current?.id === room.id) setAiActive(result.active);
+      } catch {
+        // Existing room history still hydrates the active marker; ignore transient status failures.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [room, userId]);
+
+  useEffect(() => {
     if (!hydrated) return;
     try {
-      const persistable = messages.filter((message) => message.kind === "text").slice(-500);
+      const persistable = messages
+        .filter((message) => message.kind === "text" && message.from !== "ai" && message.aiMode === undefined)
+        .slice(-500);
       localStorage.setItem(STORE_KEY, JSON.stringify(persistable));
     } catch {
       /* Storage may be unavailable or full. */
@@ -976,6 +1046,8 @@ export function ChatScreen() {
     setPartnerConnected(null);
     setRelayMode(false);
     setRealtimeDown(false);
+    setAiActive(false);
+    setAiTyping(false);
     if (oldRoomId) dismissedRelayRoomRef.current = oldRoomId;
     void requestDeviceRelay({ action: "reset" }).catch((error) =>
       console.warn("Relay history reset failed", error),
@@ -1250,6 +1322,50 @@ export function ChatScreen() {
     [],
   );
 
+  const askAiFriend = useCallback(
+    (text: string, requestId: string) => {
+      if (!aiActive || !room || !shouldAskAi(text)) return;
+      const senderId = deviceIdRef.current ?? "shiwa-device";
+      setAiTyping(true);
+      void sendRoomBroadcast("ai-typing", { senderId, typing: true }, 0);
+      void (async () => {
+        try {
+          // Give the send operation a moment to reach durable history before reading context.
+          await new Promise((resolve) => setTimeout(resolve, 450));
+          const payload = { action: "reply", roomId: room.id, requestId, text };
+          const result = room.relay
+            ? await requestDeviceAi<{ message: { id: string; text: string; createdAt: number } }>(payload)
+            : await (async () => {
+                const { data: auth } = await supabase.auth.getSession();
+                const token = auth.session?.access_token;
+                if (!token) throw new Error("Sign in again to use AI Friend in this room.");
+                return requestShiwaAi<{ message: { id: string; text: string; createdAt: number } }>(payload, token);
+              })();
+          if (roomRef.current?.id !== room.id) return;
+          dispatch({
+            type: "enqueue",
+            message: {
+              id: result.message.id,
+              from: "ai",
+              kind: "text",
+              text: result.message.text,
+              createdAt: result.message.createdAt,
+              status: "sent",
+            },
+          });
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "AI Friend could not respond right now.");
+        } finally {
+          setAiTyping(false);
+          if (roomRef.current?.id === room.id) {
+            void sendRoomBroadcast("ai-typing", { senderId, typing: false }, 0);
+          }
+        }
+      })();
+    },
+    [aiActive, room, sendRoomBroadcast],
+  );
+
   const onSendText = useCallback(
     (text: string) => {
       const clientId = enqueue({ kind: "text", text });
@@ -1258,6 +1374,7 @@ export function ChatScreen() {
         toast.error("Join a chat room before sending messages.");
         return;
       }
+      askAiFriend(text, clientId);
 
       const createdAt = Date.now();
       const expiresAt = expiryFor(createdAt, timerRef.current);
@@ -1372,7 +1489,7 @@ export function ChatScreen() {
         },
       );
     },
-    [enqueue, room, sendRoomBroadcast, userId],
+    [askAiFriend, enqueue, room, sendRoomBroadcast, userId],
   );
 
   const onSendImage = useCallback(
@@ -1601,6 +1718,67 @@ export function ChatScreen() {
   const onCall = useCallback(() => setCall("voice"), []);
   const onVideo = useCallback(() => setCall("video"), []);
   const onSettings = useCallback(() => setSettingsOpen(true), []);
+  const onToggleAi = useCallback(async () => {
+    if (!room) return;
+    if (!room.relay && (!userId || room.id.startsWith("local-pair-"))) {
+      toast.error("AI Friend needs a paired secure room. Connect with an invite key first.");
+      return;
+    }
+    setAiToggleBusy(true);
+    const active = !aiActive;
+    const requestId = newId();
+    try {
+      const payload = { action: "mode", roomId: room.id, requestId, active };
+      const result = room.relay
+        ? await requestDeviceAi<{
+            active: boolean;
+            control: { id: string; active: boolean; createdAt: number };
+            greeting: { id: string; text: string; createdAt: number } | null;
+          }>(payload)
+        : await (async () => {
+            const { data: auth } = await supabase.auth.getSession();
+            const token = auth.session?.access_token;
+            if (!token) throw new Error("Sign in again to use AI Friend in this room.");
+            return requestShiwaAi<{
+              active: boolean;
+              control: { id: string; active: boolean; createdAt: number };
+              greeting: { id: string; text: string; createdAt: number } | null;
+            }>(payload, token);
+          })();
+      if (roomRef.current?.id !== room.id) return;
+      setAiActive(result.active);
+      dispatch({
+        type: "enqueue",
+        message: {
+          id: result.control.id,
+          from: "ai",
+          kind: "text",
+          createdAt: result.control.createdAt,
+          status: "sent",
+          aiMode: result.control.active,
+        },
+      });
+      if (result.greeting) {
+        dispatch({
+          type: "enqueue",
+          message: {
+            id: result.greeting.id,
+            from: "ai",
+            kind: "text",
+            text: result.greeting.text,
+            createdAt: result.greeting.createdAt,
+            status: "sent",
+          },
+        });
+      }
+      toast.success(result.active ? "رفیق هوشمند به جمع‌تون پیوست!" : "رفیق هوشمند فعلاً رفت استراحت.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "AI Friend could not be updated.");
+    } finally {
+      setAiToggleBusy(false);
+    }
+  }, [aiActive, room, userId]);
+
   const onProxyToggle = useCallback(() => {
     if (relayMode) {
       setRelayMode(false);
@@ -1652,7 +1830,19 @@ export function ChatScreen() {
           onCall={onCall}
           onVideo={onVideo}
           onSettings={onSettings}
+          onToggleAi={onToggleAi}
+          aiActive={aiActive}
+          aiBusy={aiToggleBusy}
         />
+        {aiActive && (
+          <div role="status" aria-live="polite" className="flex h-7 shrink-0 items-center gap-1.5 px-4 text-[11px] font-semibold text-violet-300">
+            <span className="relative grid h-5 w-5 place-items-center rounded-full bg-[#8B5CF6]/15 text-[#C4B5FD]">
+              <Bot size={14} />
+              <span className="absolute -end-0.5 -top-0.5 h-2 w-2 animate-pulse rounded-full bg-emerald-400 ring-2 ring-black" />
+            </span>
+            رفیق هوشمند فعاله
+          </div>
+        )}
         {partnerTyping && (
           <div
             role="status"
@@ -1665,6 +1855,17 @@ export function ChatScreen() {
               <span className="h-1 w-1 animate-bounce rounded-full bg-violet-300" />
             </span>
             SHIWA is typing...
+          </div>
+        )}
+        {aiTyping && (
+          <div role="status" aria-live="polite" className="flex h-8 shrink-0 items-center gap-2 px-4 text-xs font-medium text-violet-300">
+            <span className="grid h-5 w-5 place-items-center rounded-full bg-[#8B5CF6]/20"><Bot size={13} /></span>
+            <span>هوش مصنوعی SHIWA · در حال پاسخ...</span>
+            <span aria-hidden="true" className="flex gap-1">
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8B5CF6] [animation-delay:-.2s]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8B5CF6] [animation-delay:-.1s]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8B5CF6]" />
+            </span>
           </div>
         )}
         <MessageList contact={contact} messages={messages} onReply={onReply} />

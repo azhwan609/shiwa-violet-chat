@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { aiModeFromStoredMessage, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
+
+describe("SHIWA AI Friend", () => {
+  it("responds to direct Persian mentions and questions", () => {
+    expect(shouldAskAi("هوش مصنوعی SHIWA، یه جوک بگو")).toBe(true);
+    expect(shouldAskAi("به نظرت چرا بارون میاد؟")).toBe(true);
+    expect(shouldAskAi("@bot اینو توضیح بده")).toBe(true);
+  });
+
+  it("does not interrupt ordinary friend conversation", () => {
+    expect(shouldAskAi("امروز خیلی خوش گذشت")).toBe(false);
+    expect(shouldAskAi("   ")).toBe(false);
+  });
+
+  it("reads persisted room mode markers", () => {
+    expect(aiModeFromStoredMessage("shiwa-ai-mode-on-123", null)).toBe(true);
+    expect(aiModeFromStoredMessage("shiwa-ai-mode-off-123", null)).toBe(false);
+    expect(aiModeFromStoredMessage("ordinary-id", "__SHIWA_AI_MODE_ON__")).toBe(true);
+    expect(aiModeFromStoredMessage("ordinary-id", "Hello")).toBeNull();
+  });
+
+  it("uses the latest mode change from the transcript", () => {
+    expect(latestAiMode([{ id: "on", from: "ai", kind: "text", aiMode: true, createdAt: 1, status: "sent" }, { id: "off", from: "ai", kind: "text", aiMode: false, createdAt: 2, status: "sent" }])).toBe(false);
+    expect(latestAiMode([])).toBeNull();
+  });
+});

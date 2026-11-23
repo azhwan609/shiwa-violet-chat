@@ -2,6 +2,45 @@ export function retryBackoffMs(attempt: number, baseMs = 350, maxMs = 5_000): nu
   return Math.min(maxMs, baseMs * 2 ** Math.max(0, attempt));
 }
 
+export async function requestShiwaAi<T>(
+  payload: Record<string, unknown>,
+  accessToken: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetch("/api/shiwa/ai", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) {
+    const result = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(result?.error ?? `AI Friend request failed (${response.status}).`);
+  }
+  return (await response.json()) as T;
+}
+
+export async function requestDeviceAi<T>(
+  payload: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetch("/api/shiwa/ai", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, secret: getDeviceRelaySecret() }),
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) {
+    const result = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(result?.error ?? `AI Friend request failed (${response.status}).`);
+  }
+  return (await response.json()) as T;
+}
+
 export async function requestShiwaRelay<T>(
   accessToken: string,
   payload: Record<string, unknown>,

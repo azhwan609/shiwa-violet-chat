@@ -1,0 +1,6 @@
+# SHIWA AI Friend
+
+- [x] **AI Friend activation and shared room status** — Add a dedicated header trigger that toggles AI Friend mode on/off. On activation, the AI joins the chat and immediately posts exactly `جانم رفقای من، در خدمتم!`; show an animated active status badge. Keep the active state synchronized across both users and persist it with the room's current backend/device-relay history.
+- [x] **Context-aware Persian replies** — On activation and for each message that addresses the assistant or asks it a question, read recent transcript context and generate a warm, colloquial, witty Persian reply. Both participants can address the assistant; store each AI reply in the shared room history.
+- [x] **Distinct AI identity and typing feedback** — Identify bot messages as `هوش مصنوعی SHIWA` with a dedicated violet bot badge/bubble. Show an animated `در حال پاسخ...` indicator while generating a reply, without moving focus, replacing or clearing a user's composer draft.
+- [x] **Secure server-side model access and resilient behavior** — Route AI requests through Lovable's AI gateway from the server, keep `LOVABLE_API_KEY` out of browser code, validate authenticated-room/device-relay membership, and retain normal chat operation with clear errors when AI service configuration or generation is unavailable.

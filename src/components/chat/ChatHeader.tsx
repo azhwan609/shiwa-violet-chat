@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { Bot } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Contact } from "./contact";
 import { BackIcon, GearIcon, PhoneIcon, VideoIcon } from "./icons";
@@ -9,6 +10,9 @@ type Props = {
   onCall: () => void;
   onVideo: () => void;
   onSettings: () => void;
+  onToggleAi: () => void;
+  aiActive: boolean;
+  aiBusy: boolean;
 };
 
 const iconBtn =
@@ -20,6 +24,9 @@ export const ChatHeader = memo(function ChatHeader({
   onCall,
   onVideo,
   onSettings,
+  onToggleAi,
+  aiActive,
+  aiBusy,
 }: Props) {
   return (
     <header className="pt-safe-header relative z-10 bg-black">
@@ -34,6 +41,21 @@ export const ChatHeader = memo(function ChatHeader({
         />
         <div className="flex-1" />
         <div className="flex items-center gap-[6px]">
+          <button
+            type="button"
+            aria-label={aiActive ? "Turn off SHIWA AI Friend" : "Turn on SHIWA AI Friend"}
+            aria-pressed={aiActive}
+            title={aiActive ? "رفیق هوشمند فعاله" : "رفیق هوشمند"}
+            onClick={onToggleAi}
+            disabled={aiBusy}
+            className={cn(
+              iconBtn,
+              "disabled:opacity-50",
+              aiActive && "bg-[#8B5CF6]/20 text-violet-300 shadow-[0_0_18px_rgba(139,92,246,.45)]",
+            )}
+          >
+            <Bot size={23} />
+          </button>
           <button type="button" aria-label="Voice call" onClick={onCall} className={iconBtn}>
             <PhoneIcon size={26} />
           </button>
