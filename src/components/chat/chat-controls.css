@@ -1,34 +1,94 @@
-/* Consistent touch targets for the VPN and dictation actions. */
+/* Blue circular controls matching the exact reference, followed by a pill Send button. */
 button[aria-label="Turn on secure VPN relay"],
 button[aria-label="Turn off secure VPN relay"],
 button[aria-label="Start Persian voice dictation"],
 button[aria-label="Stop Persian voice dictation"] {
-  width: 42px !important;
-  height: 48px !important;
-  flex: 0 0 42px !important;
+  width: 54px !important;
+  height: 54px !important;
+  flex: 0 0 54px !important;
+  margin: 0 !important;
 }
 
 button[aria-label="Start Persian voice dictation"],
 button[aria-label="Stop Persian voice dictation"] {
-  margin-inline-end: 8px;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  background: #0876df !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 7px 18px rgba(8, 118, 223, 0.24) !important;
 }
 
-/* Reference-style blue Send pill, sized to balance the neighboring controls. */
+button[aria-label="Start Persian voice dictation"] svg,
+button[aria-label="Stop Persian voice dictation"] svg {
+  width: 27px;
+  height: 27px;
+  stroke-width: 2.2;
+}
+
+/* VPN ring/control exactly as a 54px blue circular button. */
+button[aria-label="Turn on secure VPN relay"],
+button[aria-label="Turn off secure VPN relay"] {
+  border: 0 !important;
+  overflow: visible;
+  background: transparent !important;
+  font-size: 0 !important;
+}
+
+button[aria-label="Turn on secure VPN relay"]::before,
+button[aria-label="Turn off secure VPN relay"]::before {
+  top: 0;
+  left: 0;
+  width: 54px;
+  height: 54px;
+  border: 0;
+  background-color: #0876df;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='29' height='29' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E");
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 7px 18px rgba(8, 118, 223, 0.26);
+}
+
+button[aria-label="Turn on secure VPN relay"]::after,
+button[aria-label="Turn off secure VPN relay"]::after {
+  bottom: 7px;
+  color: #111827;
+  font-size: 12px;
+  line-height: 12px;
+  letter-spacing: 0.04em;
+  text-shadow: none;
+}
+
+button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::before,
+button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::before {
+  border: 0;
+  background-color: #0876df;
+  animation: vpn-soft-pulse 2.4s ease-in-out infinite;
+}
+
+button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::after,
+button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::after {
+  color: #111827;
+  text-shadow: none;
+}
+
+/* Slightly larger, balanced blue Send pill. */
 .send-pill {
-  height: 46px;
-  width: 108px;
-  flex: 0 0 108px;
+  width: 112px;
+  height: 48px;
+  flex: 0 0 112px;
   border: 0;
   border-radius: 9999px;
   background: #0876df;
   color: #ffffff;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.01em;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 6px 16px rgba(8, 111, 213, 0.3);
+    0 7px 18px rgba(8, 118, 223, 0.28);
   transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease;
 }
 
@@ -36,7 +96,7 @@ button.send-pill:not(:disabled):hover {
   filter: brightness(1.08);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 8px 20px rgba(8, 111, 213, 0.38);
+    0 9px 22px rgba(8, 118, 223, 0.36);
 }
 
 button.send-pill:not(:disabled):active {
@@ -49,27 +109,12 @@ button.send-pill:disabled {
   filter: saturate(0.88);
 }
 
-/* Soft original-violet pulse while the VPN relay is on. */
-button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::before,
-button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::before {
-  border-color: #a78bfa !important;
-  background-color: #6c38ff !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E") !important;
-  animation: vpn-soft-pulse 2.4s ease-in-out infinite;
-}
-
-button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::after,
-button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::after {
-  color: #c4b5fd !important;
-  text-shadow: 0 0 7px rgba(167, 139, 250, 0.65) !important;
-}
-
 @keyframes vpn-soft-pulse {
   0%, 100% {
-    box-shadow: 0 0 12px rgba(108, 56, 255, 0.58), 0 0 22px rgba(108, 56, 255, 0.2);
+    box-shadow: 0 7px 18px rgba(8, 118, 223, 0.26), 0 0 18px rgba(8, 118, 223, 0.18);
   }
   50% {
-    box-shadow: 0 0 16px rgba(108, 56, 255, 0.78), 0 0 28px rgba(108, 56, 255, 0.32);
+    box-shadow: 0 8px 22px rgba(8, 118, 223, 0.34), 0 0 26px rgba(8, 118, 223, 0.28);
   }
 }
 
