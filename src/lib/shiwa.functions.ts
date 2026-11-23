@@ -11,10 +11,7 @@ export async function requestShiwaRelay<T>(
     method: "POST",
     credentials: "same-origin",
     cache: "no-store",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "application/json",
-    },
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     ...(signal ? { signal } : {}),
   });
@@ -40,24 +37,16 @@ export function createPhotoThumbnail(dataUrl: string, maxEdge = 320, quality = 0
         return;
       }
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) {
-            reject(new Error("Could not create a photo preview."));
-            return;
-          }
-          const reader = new FileReader();
-          reader.onload = () =>
-            typeof reader.result === "string"
-              ? resolve(reader.result)
-              : reject(new Error("Could not read the photo preview."));
-          reader.onerror = () =>
-            reject(reader.error ?? new Error("Could not read the photo preview."));
-          reader.readAsDataURL(blob);
-        },
-        "image/jpeg",
-        quality,
-      );
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          reject(new Error("Could not create a photo preview."));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the photo preview."));
+        reader.onerror = () => reject(reader.error ?? new Error("Could not read the photo preview."));
+        reader.readAsDataURL(blob);
+      }, "image/jpeg", quality);
     };
     image.onerror = () => reject(new Error("The selected image could not be decoded."));
     image.src = dataUrl;
@@ -72,15 +61,15 @@ export function getDeviceRelaySecret(): string {
     const stored = localStorage.getItem(DEVICE_SECRET_KEY);
     if (stored && /^[a-f0-9]{64}$/.test(stored)) return stored;
   } catch {
-    /* Fall through to an in-memory secret. */
+    // Fall through to an in-memory secret.
   }
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
-  const generated = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const generated = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   try {
     localStorage.setItem(DEVICE_SECRET_KEY, generated);
   } catch {
-    /* Private mode: the secret lasts for this page only. */
+    // The secret lasts only for this page when storage is unavailable.
   }
   return generated;
 }
@@ -102,43 +91,58 @@ export type DeviceRelayRow = {
 };
 
 export class DeviceRelayError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
+  constructor(message: string, readonly status: number) {
     super(message);
   }
 }
 
+/**
+ * Retry transient transport/server errors with the same idempotency key. A retry reuses
+ * the per-device credential and JSON payload, so image/message sends remain deduplicated.
+ */
 export async function requestDeviceRelay<T>(
   payload: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch("/api/shiwa/device-relay", {
-    method: "POST",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...payload, secret: getDeviceRelaySecret() }),
-    ...(signal ? { signal } : {}),
-  });
-  if (!response.ok) {
-    const result = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new DeviceRelayError(
-      result?.error ?? `Secure relay failed (${response.status}).`,
-      response.status,
-    );
+  const body = JSON.stringify({ ...payload, secret: getDeviceRelaySecret() });
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (signal?.aborted) throw new DOMException("The request was aborted.", "AbortError");
+    try {
+      const response = await fetch("/api/shiwa/device-relay", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body,
+        ...(signal ? { signal } : {}),
+      });
+      if (response.ok) return (await response.json()) as T;
+      const result = (await response.json().catch(() => null)) as { error?: string } | null;
+      const message = result?.error ?? `Secure relay failed (${response.status}).`;
+      if (attempt === 2 || (response.status < 500 && response.status !== 429)) {
+        throw new DeviceRelayError(message, response.status);
+      }
+      lastError = new DeviceRelayError(message, response.status);
+    } catch (error) {
+      if (error instanceof DeviceRelayError) throw error;
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
+      lastError = error;
+      if (attempt === 2) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, retryBackoffMs(attempt, 400, 2_000)));
   }
-  return (await response.json()) as T;
+  throw lastError instanceof Error ? lastError : new Error("Secure relay request failed.");
 }
 
 /** Read a blob: or data: URL into a base64 data URL for the HTTPS relay. */
 export async function urlToDataUrl(url: string): Promise<{ dataUrl: string; size: number; type: string }> {
-  const blob = await (await fetch(url)).blob();
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not read the selected media (${response.status}).`);
+  const blob = await response.blob();
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () =>
-      typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Unreadable file."));
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Unreadable file."));
     reader.onerror = () => reject(reader.error ?? new Error("Unreadable file."));
     reader.readAsDataURL(blob);
   });

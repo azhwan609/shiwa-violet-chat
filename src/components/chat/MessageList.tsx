@@ -30,7 +30,7 @@ function playAwayChime() {
       window.setTimeout(() => void context.close(), 750);
     }).catch(() => undefined);
   } catch {
-    // Web Audio may be unavailable or suspended by the browser while this page is backgrounded.
+    // Web Audio may be unavailable or suspended in background tabs.
   }
 }
 
@@ -40,7 +40,7 @@ type Props = {
   onReply: (m: ChatMessage) => void;
 };
 
-/** Transcript, with notification alerts only for newly received messages while away. */
+/** Transcript and away alerts for new incoming messages. */
 export const MessageList = memo(function MessageList({ contact, messages, onReply }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(PAGE);
@@ -49,6 +49,7 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
   const knownMessageIds = useRef<Set<string> | null>(null);
   const awayNotificationCount = useRef(0);
   const originalTitle = useRef<string | null>(null);
+  const serviceWorkerRegistration = useRef<Promise<ServiceWorkerRegistration> | null>(null);
 
   const start = Math.max(0, messages.length - visible);
   const shown = messages.slice(start);
@@ -64,6 +65,17 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
     }
     lastCount.current = messages.length;
   }, [messages.length, visible]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    serviceWorkerRegistration.current = navigator.serviceWorker.register("/sw.js").then(
+      () => navigator.serviceWorker.ready,
+    );
+    void serviceWorkerRegistration.current.catch((error) => {
+      console.warn("Could not register notification service worker", error);
+      serviceWorkerRegistration.current = null;
+    });
+  }, []);
 
   useEffect(() => {
     const requestPermissionFromGesture = () => {
@@ -85,26 +97,44 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
       originalTitle.current = document.title;
       return;
     }
-
     const known = knownMessageIds.current;
     const incoming = messages.filter((message) => !known.has(message.id) && message.from === "them");
     messages.forEach((message) => known.add(message.id));
-    if (!incoming.length) return;
-
-    const isAway = document.hidden || !document.hasFocus();
-    if (!isAway) return;
+    if (!incoming.length || (!document.hidden && document.hasFocus())) return;
 
     originalTitle.current ??= document.title;
     awayNotificationCount.current += incoming.length;
     document.title = `(${awayNotificationCount.current}) ${APP_TITLE}`;
 
     for (const message of incoming) {
-      const body = message.text?.trim() || (message.kind === "image" ? "Photo" : message.kind === "audio" ? "Voice message" : message.kind === "file" ? message.fileName || "File" : "New message");
+      const body = message.text?.trim() || (message.kind === "image"
+        ? "Photo"
+        : message.kind === "audio"
+          ? "Voice message"
+          : message.kind === "file"
+            ? message.fileName || "File"
+            : "New message");
       if ("Notification" in window && Notification.permission === "granted") {
-        try {
-          new Notification(APP_TITLE, { body: body.slice(0, 180), icon: "/favicon.ico" });
-        } catch {
-          // Notifications can be disabled by the browser or unavailable in some installed-app modes.
+        const options: NotificationOptions = {
+          body: body.slice(0, 180),
+          icon: "/favicon.ico",
+          tag: `shiwa-${message.id}`,
+        };
+        const registration = serviceWorkerRegistration.current;
+        if (registration) {
+          void registration.then((ready) => ready.showNotification(APP_TITLE, options)).catch(() => {
+            try {
+              new Notification(APP_TITLE, options);
+            } catch {
+              // Browser policy or installed-app requirements may block notifications.
+            }
+          });
+        } else {
+          try {
+            new Notification(APP_TITLE, options);
+          } catch {
+            // Browser policy or installed-app requirements may block notifications.
+          }
         }
       }
       playAwayChime();
@@ -136,14 +166,8 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
   }, [start]);
 
   return (
-    <div
-      ref={scroller}
-      onScroll={onScroll}
-      className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain"
-    >
-      {start > 0 && (
-        <p className="py-2 text-center text-xs text-muted-foreground">Loading earlier messages…</p>
-      )}
+    <div ref={scroller} onScroll={onScroll} className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      {start > 0 && <p className="py-2 text-center text-xs text-muted-foreground">Loading earlier messages…</p>}
       <div className="flex flex-col pb-3">
         {shown.map((message) => (
           <MessageBubble key={message.id} message={message} contactName={contact.name} onReply={onReply} />
