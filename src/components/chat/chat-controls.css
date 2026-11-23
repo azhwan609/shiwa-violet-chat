@@ -1,22 +1,51 @@
-/* Consistent touch targets for the VPN, dictation, and send actions. */
+/* Consistent touch targets and spacing for the VPN, dictation, and send actions. */
 button[aria-label="Turn on secure VPN relay"],
 button[aria-label="Turn off secure VPN relay"],
 button[aria-label="Start Persian voice dictation"],
-button[aria-label="Stop Persian voice dictation"],
-button[aria-label="Send message"] {
+button[aria-label="Stop Persian voice dictation"] {
   width: 42px !important;
   height: 48px !important;
   flex: 0 0 42px !important;
 }
 
-/* A tiny gap keeps the utility controls separate from the send button. */
 button[aria-label="Start Persian voice dictation"],
 button[aria-label="Stop Persian voice dictation"] {
   margin-inline-end: 4px;
 }
 
-button[aria-label="Send message"] {
-  margin-inline-start: 2px;
+/* Reference-style blue Send pill. */
+.send-pill {
+  height: 42px;
+  width: 96px;
+  border: 0;
+  border-radius: 9999px;
+  background: #086fd5;
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 8px 20px rgba(8, 111, 213, 0.25);
+  transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease;
+}
+
+button.send-pill:not(:disabled):hover {
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 10px 24px rgba(8, 111, 213, 0.34);
+}
+
+button.send-pill:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+button.send-pill:disabled {
+  cursor: default;
+  opacity: 0.48;
+  filter: saturate(0.7);
 }
 
 /* Soft original-violet pulse while the VPN relay is on. */
@@ -35,8 +64,7 @@ button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::after {
 }
 
 @keyframes vpn-soft-pulse {
-  0%,
-  100% {
+  0%, 100% {
     box-shadow: 0 0 12px rgba(108, 56, 255, 0.58), 0 0 22px rgba(108, 56, 255, 0.2);
   }
   50% {
@@ -46,7 +74,9 @@ button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::after {
 
 @media (prefers-reduced-motion: reduce) {
   button[aria-label="Turn on secure VPN relay"][aria-pressed="true"]::before,
-  button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::before {
+  button[aria-label="Turn off secure VPN relay"][aria-pressed="true"]::before,
+  .send-pill {
     animation: none;
+    transition: none;
   }
 }
