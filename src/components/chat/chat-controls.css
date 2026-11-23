@@ -1,4 +1,4 @@
-/* Consistent touch targets and spacing for the VPN, dictation, and send actions. */
+/* Consistent touch targets for the VPN and dictation actions. */
 button[aria-label="Turn on secure VPN relay"],
 button[aria-label="Turn off secure VPN relay"],
 button[aria-label="Start Persian voice dictation"],
@@ -10,24 +10,25 @@ button[aria-label="Stop Persian voice dictation"] {
 
 button[aria-label="Start Persian voice dictation"],
 button[aria-label="Stop Persian voice dictation"] {
-  margin-inline-end: 4px;
+  margin-inline-end: 8px;
 }
 
-/* Reference-style blue Send pill. */
+/* Reference-style blue Send pill, sized to balance the neighboring controls. */
 .send-pill {
-  height: 42px;
-  width: 96px;
+  height: 46px;
+  width: 108px;
+  flex: 0 0 108px;
   border: 0;
   border-radius: 9999px;
-  background: #086fd5;
+  background: #0876df;
   color: #ffffff;
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.01em;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 8px 20px rgba(8, 111, 213, 0.25);
+    0 6px 16px rgba(8, 111, 213, 0.3);
   transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease;
 }
 
@@ -35,7 +36,7 @@ button.send-pill:not(:disabled):hover {
   filter: brightness(1.08);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 10px 24px rgba(8, 111, 213, 0.34);
+    0 8px 20px rgba(8, 111, 213, 0.38);
 }
 
 button.send-pill:not(:disabled):active {
@@ -44,8 +45,8 @@ button.send-pill:not(:disabled):active {
 
 button.send-pill:disabled {
   cursor: default;
-  opacity: 0.48;
-  filter: saturate(0.7);
+  opacity: 0.82;
+  filter: saturate(0.88);
 }
 
 /* Soft original-violet pulse while the VPN relay is on. */
