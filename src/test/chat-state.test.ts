@@ -73,3 +73,15 @@ describe("outbox retry timing", () => {
     expect(retryBackoffMs(-1)).toBe(350);
   });
 });
+
+describe("invite reset", () => {
+  it("clear removes every previous message from the chat", async () => {
+    const { chatReducer } = await import("@/lib/chat-state");
+    const state = chatReducer([], {
+      type: "enqueue",
+      message: { id: "a", from: "me", kind: "text", text: "old", createdAt: 1, status: "sent" },
+    });
+    expect(state).toHaveLength(1);
+    expect(chatReducer(state, { type: "clear" })).toEqual([]);
+  });
+});

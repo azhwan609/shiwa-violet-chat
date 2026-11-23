@@ -95,6 +95,7 @@ export type DeviceRelayRow = {
   media_path: string | null;
   media_url: string | null;
   file_name: string | null;
+  duration_ms?: number | null;
   created_at: string;
   expires_at: string | null;
   seen_at: string | null;
@@ -130,3 +131,19 @@ export async function requestDeviceRelay<T>(
   }
   return (await response.json()) as T;
 }
+
+/** Read a blob: or data: URL into a base64 data URL for the HTTPS relay. */
+export async function urlToDataUrl(url: string): Promise<{ dataUrl: string; size: number; type: string }> {
+  const blob = await (await fetch(url)).blob();
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Unreadable file."));
+    reader.onerror = () => reject(reader.error ?? new Error("Unreadable file."));
+    reader.readAsDataURL(blob);
+  });
+  return { dataUrl, size: blob.size, type: blob.type };
+}
+
+/** Largest file the relay accepts (base64 adds ~33% on top of this). */
+export const RELAY_MAX_FILE_BYTES = 5_400_000;

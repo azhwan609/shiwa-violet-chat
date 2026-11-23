@@ -22,6 +22,7 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("register"), secret, code }),
   z.object({ action: z.literal("pair"), secret, friendCode: code }),
   z.object({ action: z.literal("rooms"), secret }),
+  z.object({ action: z.literal("reset"), secret }),
   z.object({
     action: z.literal("poll"),
     secret,
@@ -48,6 +49,17 @@ const requestSchema = z.discriminatedUnion("action", [
     expiresAt: z.number().finite().positive().optional(),
   }),
   z.object({
+    action: z.literal("send-file"),
+    secret,
+    roomId: z.string().uuid(),
+    clientId,
+    mediaKind: z.enum(["file", "audio"]),
+    dataUrl: z.string().max(7_500_000),
+    fileName: z.string().trim().min(1).max(160),
+    durationMs: z.number().int().min(0).max(3_600_000).optional(),
+    expiresAt: z.number().finite().positive().optional(),
+  }),
+  z.object({
     action: z.literal("seen"),
     secret,
     roomId: z.string().uuid(),
@@ -70,6 +82,7 @@ type RelayRow = {
   body: string | null;
   media_path: string | null;
   file_name: string | null;
+  duration_ms?: number | null;
   created_at: string;
   expires_at: string | null;
   seen_at: string | null;
@@ -127,7 +140,13 @@ async function withMediaUrls(admin: Admin, rows: RelayRow[]) {
   return Promise.all(
     rows.map(async (row) => {
       if (!row.media_path) return { ...row, media_url: null };
-      const { data } = await admin.storage.from("chat-media").createSignedUrl(row.media_path, 86_400);
+      const { data } = await admin.storage
+        .from("chat-media")
+        .createSignedUrl(
+          row.media_path,
+          86_400,
+          row.kind === "file" && row.file_name ? { download: row.file_name } : undefined,
+        );
       return { ...row, media_url: data?.signedUrl ?? null };
     }),
   );
@@ -214,10 +233,40 @@ export const Route = createFileRoute("/api/shiwa/device-relay")({
           return Response.json({ room: room ?? null, deviceId: device.id }, { headers });
         }
 
+        if (input.action === "reset") {
+          // A reset invite starts fresh: drop this device's rooms, their messages (cascade) and media.
+          const { data: rooms } = await admin
+            .from("relay_rooms")
+            .select("id")
+            .or(`device_a.eq.${device.id},device_b.eq.${device.id}`);
+          for (const old of rooms ?? []) {
+            const folder = `relay/${old.id}`;
+            const { data: files } = await admin.storage.from("chat-media").list(folder, { limit: 1000 });
+            if (files?.length) {
+              await admin.storage.from("chat-media").remove(files.map((f) => `${folder}/${f.name}`));
+            }
+          }
+          if (rooms?.length) {
+            const { error } = await admin
+              .from("relay_rooms")
+              .delete()
+              .in(
+                "id",
+                rooms.map((r) => r.id),
+              );
+            if (error) return fail("Could not clear the old chats.", 503);
+          }
+          return Response.json({ ok: true, cleared: rooms?.length ?? 0 }, { headers });
+        }
+
         const room = await memberRoom(admin, input.roomId, device.id);
         if (!room) return fail("The room was not found or access was denied.", 404);
 
-        if (input.action === "send-text" || input.action === "send-image") {
+        if (
+          input.action === "send-text" ||
+          input.action === "send-image" ||
+          input.action === "send-file"
+        ) {
           const { data: existing } = await admin
             .from("relay_messages")
             .select("*")
@@ -244,14 +293,38 @@ export const Route = createFileRoute("/api/shiwa/device-relay")({
               .upload(mediaPath, bytes, { contentType: mime, upsert: true });
             if (uploadError) return fail("Could not store this photo.", 503);
           }
+          if (input.action === "send-file") {
+            const match = input.dataUrl.match(/^data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+)?(?:;[^,;]*)*;base64,([A-Za-z0-9+/=]+)$/);
+            if (!match?.[2]) return fail("File data is invalid.", 400);
+            const mime = match[1] || "application/octet-stream";
+            const bytes = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
+            const safeName = input.fileName.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(-100) || "file";
+            mediaPath = `relay/${room.id}/${input.clientId}-${safeName}`;
+            fileName = input.fileName;
+            const { error: uploadError } = await admin.storage
+              .from("chat-media")
+              .upload(mediaPath, bytes, { contentType: mime, upsert: true });
+            if (uploadError) return fail("Could not store this file.", 503);
+          }
           const { data: message, error } = await admin
             .from("relay_messages")
             .insert({
               room_id: room.id,
               sender_device: device.id,
               client_id: input.clientId,
-              kind: input.action === "send-image" ? "image" : "text",
-              body: input.action === "send-image" ? input.caption || null : input.text,
+              kind:
+                input.action === "send-image"
+                  ? "image"
+                  : input.action === "send-file"
+                    ? input.mediaKind
+                    : "text",
+              body:
+                input.action === "send-image"
+                  ? input.caption || null
+                  : input.action === "send-file"
+                    ? null
+                    : input.text,
+              duration_ms: input.action === "send-file" ? (input.durationMs ?? null) : null,
               media_path: mediaPath,
               file_name: fileName,
               expires_at: input.expiresAt ? new Date(input.expiresAt).toISOString() : null,
@@ -295,13 +368,13 @@ export const Route = createFileRoute("/api/shiwa/device-relay")({
           const rows = (messagesResult.data as RelayRow[]).slice();
           if (!input.after) rows.reverse();
           const seen = seenResult.data ?? [];
-          if (rows.length || seen.length || Date.now() + 1_000 >= deadline) {
+          if (rows.length || seen.length || Date.now() + 400 >= deadline) {
             return Response.json(
               { deviceId: device.id, messages: await withMediaUrls(admin, rows), seen },
               { headers },
             );
           }
-          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          await new Promise((resolve) => setTimeout(resolve, 400));
         }
       },
     },

@@ -117,6 +117,7 @@ export type Database = {
           body: string | null
           client_id: string
           created_at: string
+          duration_ms: number | null
           expires_at: string | null
           file_name: string | null
           id: string
@@ -130,6 +131,7 @@ export type Database = {
           body?: string | null
           client_id: string
           created_at?: string
+          duration_ms?: number | null
           expires_at?: string | null
           file_name?: string | null
           id?: string
@@ -143,6 +145,7 @@ export type Database = {
           body?: string | null
           client_id?: string
           created_at?: string
+          duration_ms?: number | null
           expires_at?: string | null
           file_name?: string | null
           id?: string

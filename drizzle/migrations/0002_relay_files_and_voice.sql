@@ -1,0 +1,3 @@
+ALTER TABLE public.relay_messages DROP CONSTRAINT IF EXISTS relay_messages_kind_check;
+ALTER TABLE public.relay_messages ADD CONSTRAINT relay_messages_kind_check CHECK (kind = ANY (ARRAY['text'::text, 'image'::text, 'file'::text, 'audio'::text]));
+ALTER TABLE public.relay_messages ADD COLUMN IF NOT EXISTS duration_ms integer CHECK (duration_ms IS NULL OR (duration_ms >= 0 AND duration_ms <= 3600000));

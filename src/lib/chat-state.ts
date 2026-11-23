@@ -22,6 +22,7 @@ export type ChatMessage = {
 
 export type ChatAction =
   | { type: "hydrate"; messages: ChatMessage[] }
+  | { type: "clear" }
   | { type: "enqueue"; message: ChatMessage }
   | { type: "patch"; id: string; patch: Partial<ChatMessage> }
   | { type: "delivered"; id: string }
@@ -54,6 +55,8 @@ export function chatReducer(state: ChatMessage[], action: ChatAction): ChatMessa
       }
       return [...messagesById.values()].sort((a, b) => a.createdAt - b.createdAt);
     }
+    case "clear":
+      return [];
     case "enqueue":
       if (state.some((message) => message.id === action.message.id)) return state;
       return [...state, action.message];

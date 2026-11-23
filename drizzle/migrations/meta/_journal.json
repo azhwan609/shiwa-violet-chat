@@ -15,6 +15,13 @@
       "when": 1795306056470,
       "tag": "0001_device_relay",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795397642532,
+      "tag": "0002_relay_files_and_voice",
+      "breakpoints": true
     }
   ]
 }

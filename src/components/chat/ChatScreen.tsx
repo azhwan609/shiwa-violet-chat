@@ -15,9 +15,12 @@ import {
   DeviceRelayError,
   requestDeviceRelay,
   requestShiwaRelay,
+  RELAY_MAX_FILE_BYTES,
   retryBackoffMs,
+  urlToDataUrl,
   type DeviceRelayRow,
 } from "@/lib/shiwa.functions";
+import { mergeTranscript } from "@/lib/dictation";
 import { RealtimeReadinessGate } from "@/lib/realtime-readiness";
 import { CallOverlay, type CallKind } from "./CallOverlay";
 import { ChatHeader } from "./ChatHeader";
@@ -30,6 +33,16 @@ import { SHIWA } from "./contact";
 import { useChatSettings } from "./useChatSettings";
 
 const STORE_KEY = "shiwa.messages.v1";
+/** Messages older than this (set by Reset invite) are never shown again on this device. */
+const CLEARED_AT_KEY = "shiwa.history_cleared_at.v1";
+
+function readClearedAt(): number {
+  try {
+    return Number(localStorage.getItem(CLEARED_AT_KEY) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+}
 const INVITE_STORAGE_KEY = "shiwa.device_invite.v1";
 const INTRO_DURATION_MS = 10_000;
 const FALLBACK_INVITE_CODE = "SHIWA-7X9K2M4P";
@@ -122,10 +135,11 @@ type SpeechRecognitionLike = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives?: number;
   onstart: (() => void) | null;
   onresult:
     | ((event: {
-        results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+        results: ArrayLike<{ isFinal: boolean; 0?: { transcript: string } }>;
         resultIndex: number;
       }) => void)
     | null;
@@ -170,10 +184,12 @@ function messageFromRelayRow(row: DeviceRelayRow, myDeviceId: string | null): Ch
   return {
     id: row.client_id,
     from: mine ? "me" : "them",
-    kind: row.kind === "image" ? "image" : "text",
+    kind:
+      row.kind === "image" || row.kind === "file" || row.kind === "audio" ? row.kind : "text",
     text: row.body ?? undefined,
     mediaUrl: row.media_url ?? undefined,
     fileName: row.file_name ?? undefined,
+    durationMs: row.duration_ms ?? undefined,
     createdAt: Date.parse(row.created_at),
     status: mine && row.seen_at ? "seen" : "sent",
     expiresAt: row.expires_at ? Date.parse(row.expires_at) : undefined,
@@ -185,7 +201,10 @@ function readLocalMessages(): ChatMessage[] {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ChatMessage[]) : [];
+    const clearedAt = readClearedAt();
+    return Array.isArray(parsed)
+      ? (parsed as ChatMessage[]).filter((message) => message.createdAt > clearedAt)
+      : [];
   } catch {
     return [];
   }
@@ -238,6 +257,8 @@ export function ChatScreen() {
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceEnabledRef = useRef(false);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Finalized dictation text since voice typing was switched on (survives auto-restarts). */
+  const committedSpeechRef = useRef("");
   const [messages, dispatch] = useReducer(chatReducer, []);
   const [hydrated, setHydrated] = useState(false);
   const [replyTo, setReplyTo] = useState<ReplyRef | null>(null);
@@ -357,8 +378,11 @@ export function ChatScreen() {
       return;
     }
     const local = readLocalMessages();
+    const clearedAt = readClearedAt();
     const remote = await Promise.all(
-      (data as StoredMessage[]).map((row) => messageFromRow(row, currentUserId)),
+      (data as StoredMessage[])
+        .filter((row) => Date.parse(row.created_at) > clearedAt)
+        .map((row) => messageFromRow(row, currentUserId)),
     );
     dispatch({
       type: "hydrate",
@@ -399,13 +423,15 @@ export function ChatScreen() {
 
         const { data: existingRoom, error: roomError } = await supabase
           .from("rooms")
-          .select("id,user_a,user_b")
+          .select("id,user_a,user_b,created_at")
           .or(`user_a.eq.${currentUserId},user_b.eq.${currentUserId}`)
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle();
         if (roomError) return;
-        if (active && existingRoom) await activateRoom(existingRoom, currentUserId);
+        if (active && existingRoom && Date.parse(existingRoom.created_at) > readClearedAt()) {
+          await activateRoom(existingRoom, currentUserId);
+        }
       } catch (error) {
         // Pairing remains available via the durable device key when backend auth is unavailable.
         console.info("SHIWA is using its device invite key", error);
@@ -850,9 +876,10 @@ export function ChatScreen() {
         ).finally(() => window.clearTimeout(timeout));
         if (!active) return;
         deviceRelayIdRef.current = result.deviceId;
-        const mapped = result.messages.map((row) =>
-          messageFromRelayRow(row, result.deviceId),
-        );
+        const clearedAt = readClearedAt();
+        const mapped = result.messages
+          .map((row) => messageFromRelayRow(row, result.deviceId))
+          .filter((message) => message.createdAt > clearedAt);
         const lastRow = result.messages.at(-1);
         if (lastRow && (!after || lastRow.created_at > after)) after = lastRow.created_at;
         if (first) {
@@ -935,12 +962,30 @@ export function ChatScreen() {
   }, [isVoiceTyping]);
 
   const handleResetInviteCode = async () => {
+    // A new invite code starts a fresh, empty chat: wipe history here and on the relay.
+    const oldRoomId = roomRef.current?.id ?? null;
+    try {
+      localStorage.setItem(CLEARED_AT_KEY, String(Date.now()));
+      localStorage.removeItem(STORE_KEY);
+    } catch {
+      /* Storage unavailable: the in-memory history is still cleared below. */
+    }
+    dispatch({ type: "clear" });
+    setReplyTo(null);
+    setRoom(null);
+    setPartnerConnected(null);
+    setRelayMode(false);
+    setRealtimeDown(false);
+    if (oldRoomId) dismissedRelayRoomRef.current = oldRoomId;
+    void requestDeviceRelay({ action: "reset" }).catch((error) =>
+      console.warn("Relay history reset failed", error),
+    );
     const freshCode = createDeviceInviteCode();
     persistDeviceInviteCode(freshCode);
     setMyInviteCode(freshCode);
     setResettingInvite(true);
     window.setTimeout(() => setResettingInvite(false), 650);
-    toast.success("A fresh invite key is ready.");
+    toast.success("New invite key ready · previous chat history cleared.");
 
     if (!userId) return;
     try {
@@ -1098,10 +1143,17 @@ export function ChatScreen() {
     setStage("chat");
   };
 
+  /** The composer sent or cleared the dictated draft; start the next dictation from empty. */
+  const onDictationConsumed = useCallback(() => {
+    committedSpeechRef.current = "";
+    setVoiceText("");
+  }, []);
+
   const stopVoiceTyping = useCallback(() => {
     voiceEnabledRef.current = false;
     if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
     recognitionRef.current?.stop();
+    committedSpeechRef.current = "";
     setIsVoiceTyping(false);
     setVoiceText("");
     setDictationTick((tick) => tick + 1);
@@ -1127,20 +1179,29 @@ export function ChatScreen() {
       recognition.lang = "fa-IR";
       recognition.continuous = true;
       recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
       voiceEnabledRef.current = true;
+      committedSpeechRef.current = "";
       setVoiceText("");
       setDictationTick((tick) => tick + 1);
       recognition.onstart = () => setIsVoiceTyping(true);
       recognition.onresult = (event) => {
-        let finalText = "";
+        // Only look at results that changed; merge finals so replays never duplicate words.
         let interimText = "";
-        for (let index = 0; index < event.results.length; index += 1) {
+        for (let index = event.resultIndex; index < event.results.length; index += 1) {
           const result = event.results[index];
-          if (!result) continue;
-          if (result.isFinal) finalText += result[0].transcript;
-          else interimText += result[0].transcript;
+          const transcript = result?.[0]?.transcript?.trim();
+          if (!result || !transcript) continue;
+          if (result.isFinal) {
+            committedSpeechRef.current = mergeTranscript(committedSpeechRef.current, transcript);
+          } else {
+            interimText = interimText ? mergeTranscript(interimText, transcript) : transcript;
+          }
         }
-        setVoiceText([finalText.trim(), interimText.trim()].filter(Boolean).join(" "));
+        const shown = interimText
+          ? mergeTranscript(committedSpeechRef.current, interimText)
+          : committedSpeechRef.current;
+        setVoiceText(shown);
         setDictationTick((tick) => tick + 1);
       };
       recognition.onerror = (event) => {
@@ -1155,7 +1216,7 @@ export function ChatScreen() {
           } catch {
             // Some browsers dispatch duplicate end events; the next end/start cycle retries.
           }
-        }, 250);
+        }, 120);
       };
       recognitionRef.current = recognition;
       recognition.start();
@@ -1338,7 +1399,7 @@ export function ChatScreen() {
         const senderId = deviceIdRef.current ?? "shiwa-device";
         try {
           const [upload, thumbnail] = await Promise.all([
-            createPhotoThumbnail(dataUrl, 1600, 0.84),
+            createPhotoThumbnail(dataUrl, 1280, 0.8),
             createPhotoThumbnail(dataUrl),
           ]);
           if (!relayActiveRef.current) {
@@ -1468,13 +1529,63 @@ export function ChatScreen() {
     },
     [room, userId, sendRoomBroadcast],
   );
+  /** Files and voice messages travel through the HTTPS relay so the partner really receives them. */
+  const sendMediaThroughRelay = useCallback(
+    async (clientId: string, mediaKind: "file" | "audio", mediaUrl: string, fileName: string, durationMs?: number) => {
+      const currentRoom = roomRef.current;
+      if (!currentRoom?.relay) {
+        dispatch({ type: "failed", id: clientId });
+        toast.error("Connect with an invite key to share files and voice messages.");
+        return;
+      }
+      try {
+        const { dataUrl, size } = await urlToDataUrl(mediaUrl);
+        if (size > RELAY_MAX_FILE_BYTES) {
+          dispatch({ type: "failed", id: clientId });
+          toast.error("Files up to 5 MB can be sent.");
+          return;
+        }
+        const expiresAt = messagesRef.current.find((m) => m.id === clientId)?.expiresAt;
+        let result: { message: DeviceRelayRow } | null = null;
+        for (let attempt = 0; attempt < 4 && !result; attempt += 1) {
+          try {
+            result = await requestDeviceRelay<{ message: DeviceRelayRow }>({
+              action: "send-file",
+              roomId: currentRoom.id,
+              clientId,
+              mediaKind,
+              dataUrl,
+              fileName,
+              ...(durationMs === undefined ? {} : { durationMs: Math.round(durationMs) }),
+              ...(expiresAt === undefined ? {} : { expiresAt }),
+            });
+          } catch (error) {
+            if (attempt === 3 || (error instanceof DeviceRelayError && error.status < 500)) throw error;
+            await new Promise((resolve) => setTimeout(resolve, retryBackoffMs(attempt, 400, 3_000)));
+          }
+        }
+        dispatch({ type: "delivered", id: clientId });
+      } catch (error) {
+        console.error("Relay media delivery failed", error);
+        dispatch({ type: "failed", id: clientId });
+        toast.error(mediaKind === "audio" ? "Voice message could not be sent." : "File could not be sent.");
+      }
+    },
+    [],
+  );
   const onSendAudio = useCallback(
-    (mediaUrl: string, durationMs: number) => enqueue({ kind: "audio", mediaUrl, durationMs }),
-    [enqueue],
+    (mediaUrl: string, durationMs: number) => {
+      const id = enqueue({ kind: "audio", mediaUrl, durationMs });
+      void sendMediaThroughRelay(id, "audio", mediaUrl, "voice-message.webm", durationMs);
+    },
+    [enqueue, sendMediaThroughRelay],
   );
   const onSendFile = useCallback(
-    (mediaUrl: string, fileName: string) => enqueue({ kind: "file", mediaUrl, fileName }),
-    [enqueue],
+    (mediaUrl: string, fileName: string) => {
+      const id = enqueue({ kind: "file", mediaUrl, fileName });
+      void sendMediaThroughRelay(id, "file", mediaUrl, fileName);
+    },
+    [enqueue, sendMediaThroughRelay],
   );
   const onReply = useCallback(
     (message: ChatMessage) =>
@@ -1537,13 +1648,10 @@ export function ChatScreen() {
       <div className="relative mx-auto flex h-full w-full max-w-[560px] flex-col">
         <ChatHeader
           contact={contact}
-          relayMode={relayActive}
-          autoRelay={relayActive && !relayMode}
           onBack={onBack}
           onCall={onCall}
           onVideo={onVideo}
           onSettings={onSettings}
-          onProxyToggle={onProxyToggle}
         />
         {partnerTyping && (
           <div
@@ -1586,6 +1694,10 @@ export function ChatScreen() {
           dictationTick={dictationTick}
           voiceTyping={isVoiceTyping}
           onToggleVoiceTyping={toggleVoiceTyping}
+          onDictationConsumed={onDictationConsumed}
+          relayOn={relayActive}
+          autoRelay={relayActive && !relayMode}
+          onRelayToggle={onProxyToggle}
         />
       </div>
       <SettingsDialog
