@@ -1,18 +1,14 @@
 import { memo } from "react";
-import { Network, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Contact } from "./contact";
 import { BackIcon, GearIcon, PhoneIcon, VideoIcon } from "./icons";
 
 type Props = {
   contact: Contact;
-  relayMode: boolean;
-  autoRelay?: boolean;
   onBack: () => void;
   onCall: () => void;
   onVideo: () => void;
   onSettings: () => void;
-  onProxyToggle: () => void;
 };
 
 const iconBtn =
@@ -20,13 +16,10 @@ const iconBtn =
 
 export const ChatHeader = memo(function ChatHeader({
   contact,
-  relayMode,
-  autoRelay = false,
   onBack,
   onCall,
   onVideo,
   onSettings,
-  onProxyToggle,
 }: Props) {
   return (
     <header className="pt-safe-header relative z-10 bg-background">
@@ -49,26 +42,6 @@ export const ChatHeader = memo(function ChatHeader({
           </button>
           <button type="button" aria-label="Settings" onClick={onSettings} className={iconBtn}>
             <GearIcon size={27} />
-          </button>
-          <button
-            type="button"
-            aria-label={relayMode ? "Turn off secure VPN relay" : "Turn on secure VPN relay"}
-            aria-pressed={relayMode}
-            title={autoRelay ? "VPN relay on automatically" : relayMode ? "VPN relay on" : "VPN relay off"}
-            onClick={onProxyToggle}
-            className={cn(
-              "relative grid h-8 w-8 shrink-0 place-items-center rounded-full border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-90",
-              relayMode
-                ? "border-emerald-400/70 bg-emerald-400/10 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,.45)] ring-2 ring-emerald-400/25"
-                : "border-white/10 bg-white/[.03] text-muted-foreground hover:text-primary",
-            )}
-          >
-            {relayMode ? (
-              <Network size={14} strokeWidth={2.2} aria-hidden="true" />
-            ) : (
-              <ShieldCheck size={14} strokeWidth={2.2} aria-hidden="true" />
-            )}
-            <span className="absolute -bottom-1.5 text-[6px] font-black tracking-[.08em]">VPN</span>
           </button>
         </div>
       </div>

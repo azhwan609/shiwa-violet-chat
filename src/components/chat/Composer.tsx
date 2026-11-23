@@ -25,6 +25,10 @@ type Props = {
   dictationTick?: number;
   voiceTyping?: boolean;
   onToggleVoiceTyping?: () => void;
+  onDictationConsumed?: () => void;
+  relayOn?: boolean;
+  autoRelay?: boolean;
+  onRelayToggle?: () => void;
 };
 
 const toolBtn =
@@ -90,6 +94,8 @@ export const Composer = memo(function Composer(p: Props) {
     }
     p.onSendText(value);
     setText("");
+    dictationBase.current = null;
+    p.onDictationConsumed?.();
     p.onTyping?.("");
     input.current?.focus();
   }, [text, p]);
@@ -331,16 +337,32 @@ export const Composer = memo(function Composer(p: Props) {
         )}
         <button
           type="button"
+          aria-label={p.relayOn ? "Turn off secure VPN relay" : "Turn on secure VPN relay"}
+          aria-pressed={!!p.relayOn}
+          title={p.autoRelay ? "VPN relay on automatically" : p.relayOn ? "VPN relay on" : "VPN relay off"}
+          onClick={p.onRelayToggle}
+          onMouseDown={(event) => event.preventDefault()}
+          className={cn(
+            "ms-auto grid h-9 w-9 shrink-0 place-items-center rounded-full border bg-background text-[10px] font-black tracking-[.04em] transition active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            p.relayOn
+              ? "border-emerald-400/80 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,.55)] ring-2 ring-emerald-400/25"
+              : "border-primary/50 text-primary hover:bg-primary/10",
+          )}
+        >
+          VPN
+        </button>
+        <button
+          type="button"
           aria-label={p.voiceTyping ? "Stop Persian voice dictation" : "Start Persian voice dictation"}
           aria-pressed={!!p.voiceTyping}
           title={p.voiceTyping ? "Stop dictation" : "Persian voice dictation"}
           onClick={p.onToggleVoiceTyping}
           onMouseDown={(event) => event.preventDefault()}
           className={cn(
-            "ms-auto grid h-9 w-9 shrink-0 place-items-center rounded-full border transition active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "grid h-9 w-9 shrink-0 place-items-center rounded-full border transition active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             p.voiceTyping
               ? "border-primary/70 bg-primary/20 text-primary shadow-[0_0_16px_rgba(108,56,255,.5)]"
-              : "border-border bg-composer text-primary hover:bg-primary/10",
+              : "border-primary/50 bg-background text-primary hover:bg-primary/10",
           )}
         >
           {p.voiceTyping ? <MicOff size={17} /> : <Mic size={17} />}
