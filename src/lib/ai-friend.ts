@@ -21,6 +21,11 @@ export function isAiMessageId(clientId: string | null | undefined): boolean {
   return Boolean(clientId?.startsWith(AI_MESSAGE_PREFIX));
 }
 
+/** Stable, schema-safe request id for a double-tap "answer this" trigger on an AI bubble. */
+export function aiTapRequestId(messageId: string): string {
+  return `${AI_MESSAGE_PREFIX}tap-${messageId}`.replace(/[^A-Za-z0-9-]/g, "-").slice(0, 80);
+}
+
 /** Ask AI for direct mentions or unmistakable questions; ordinary friend chat stays uninterrupted. */
 export function shouldAskAi(text: string): boolean {
   const normalized = text.trim().toLocaleLowerCase("fa-IR");

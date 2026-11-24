@@ -24,7 +24,7 @@ import {
   type DeviceRelayRow,
 } from "@/lib/shiwa.functions";
 import { mergeTranscript } from "@/lib/dictation";
-import { aiModeFromStoredMessage, isAiMessageId, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
+import { aiModeFromStoredMessage, aiTapRequestId, isAiMessageId, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
 import { RealtimeReadinessGate } from "@/lib/realtime-readiness";
 import { CallOverlay, type CallKind } from "./CallOverlay";
 import { ChatHeader } from "./ChatHeader";
@@ -1323,8 +1323,8 @@ export function ChatScreen() {
   );
 
   const askAiFriend = useCallback(
-    (text: string, requestId: string) => {
-      if (!aiActive || !room || !shouldAskAi(text)) return;
+    (text: string, requestId: string, force = false) => {
+      if (!aiActive || !room || (!force && !shouldAskAi(text))) return;
       const senderId = deviceIdRef.current ?? "shiwa-device";
       setAiTyping(true);
       void sendRoomBroadcast("ai-typing", { senderId, typing: true }, 0);
@@ -1364,6 +1364,19 @@ export function ChatScreen() {
       })();
     },
     [aiActive, room, sendRoomBroadcast],
+  );
+
+  /** Double-tap an AI bubble: treat it as an explicit request for the AI to answer that message. */
+  const onAiDoubleTap = useCallback(
+    (message: ChatMessage) => {
+      if (message.from !== "ai" || !message.text) return;
+      if (!aiActive) {
+        toast.info("First turn on the AI Friend button to chat with it.");
+        return;
+      }
+      askAiFriend(message.text, aiTapRequestId(message.id), true);
+    },
+    [aiActive, askAiFriend],
   );
 
   const onSendText = useCallback(
@@ -1868,7 +1881,7 @@ export function ChatScreen() {
             </span>
           </div>
         )}
-        <MessageList contact={contact} messages={messages} onReply={onReply} />
+        <MessageList contact={contact} messages={messages} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
         {isVoiceTyping && (
           <div className="mx-4 mb-2 flex items-center justify-between rounded-2xl border border-[#6C38FF] bg-[#6C38FF]/15 p-3 backdrop-blur-md">
             <div className="flex min-w-0 items-center gap-2">

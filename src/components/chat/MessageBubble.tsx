@@ -11,11 +11,13 @@ type Props = {
   message: ChatMessage;
   contactName: string;
   onReply: (m: ChatMessage) => void;
+  /** Double-tap on an AI bubble asks the AI Friend to answer that message. */
+  onAiDoubleTap?: ((m: ChatMessage) => void) | undefined;
 };
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
-export const MessageBubble = memo(function MessageBubble({ message, contactName, onReply }: Props) {
+export const MessageBubble = memo(function MessageBubble({ message, contactName, onReply, onAiDoubleTap }: Props) {
   const mine = message.from === "me";
   const fromAi = message.from === "ai";
   const [dx, setDx] = useState(0);
@@ -50,7 +52,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
       onPointerUp={onEnd}
       onPointerCancel={onEnd}
       onPointerLeave={() => start.current && onEnd()}
-      onDoubleClick={() => onReply(message)}
+      onDoubleClick={() => (fromAi && onAiDoubleTap ? onAiDoubleTap(message) : onReply(message))}
     >
       <span
         aria-hidden

@@ -38,10 +38,12 @@ type Props = {
   contact: Contact;
   messages: ChatMessage[];
   onReply: (m: ChatMessage) => void;
+  /** Double-tap on an AI bubble asks the AI Friend to answer that message. */
+  onAiDoubleTap?: ((m: ChatMessage) => void) | undefined;
 };
 
 /** Transcript and away alerts for new incoming messages. */
-export const MessageList = memo(function MessageList({ contact, messages, onReply }: Props) {
+export const MessageList = memo(function MessageList({ contact, messages, onReply, onAiDoubleTap }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(PAGE);
   const prevHeight = useRef<number | null>(null);
@@ -171,7 +173,7 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
       {start > 0 && <p className="py-2 text-center text-xs text-muted-foreground">Loading earlier messages…</p>}
       <div className="flex flex-col pb-3">
         {shown.map((message) => (
-          <MessageBubble key={message.id} message={message} contactName={contact.name} onReply={onReply} />
+          <MessageBubble key={message.id} message={message} contactName={contact.name} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
         ))}
       </div>
     </div>

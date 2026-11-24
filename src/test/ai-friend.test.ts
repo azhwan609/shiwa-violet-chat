@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiModeFromStoredMessage, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
+import { aiModeFromStoredMessage, aiTapRequestId, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
 
 describe("SHIWA AI Friend", () => {
   it("responds to direct Persian mentions and questions", () => {
@@ -23,5 +23,13 @@ describe("SHIWA AI Friend", () => {
   it("uses the latest mode change from the transcript", () => {
     expect(latestAiMode([{ id: "on", from: "ai", kind: "text", aiMode: true, createdAt: 1, status: "sent" }, { id: "off", from: "ai", kind: "text", aiMode: false, createdAt: 2, status: "sent" }])).toBe(false);
     expect(latestAiMode([])).toBeNull();
+  });
+
+  it("builds schema-safe request ids for double-tap AI triggers", () => {
+    const id = aiTapRequestId("shiwa-ai-reply-abc:123/فارسی");
+    expect(id.startsWith("shiwa-ai-tap-")).toBe(true);
+    expect(id).toMatch(/^[A-Za-z0-9-]+$/);
+    expect(id.length).toBeLessThanOrEqual(80);
+    expect(aiTapRequestId("same-message")).toBe(aiTapRequestId("same-message"));
   });
 });
