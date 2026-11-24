@@ -5,6 +5,7 @@ describe("SHIWA AI Friend", () => {
   it("responds to direct Persian mentions and questions", () => {
     expect(shouldAskAi("هوش مصنوعی SHIWA، یه جوک بگو")).toBe(true);
     expect(shouldAskAi("به نظرت چرا بارون میاد؟")).toBe(true);
+    expect(shouldAskAi("@ai اینو توضیح بده")).toBe(true);
     expect(shouldAskAi("@bot اینو توضیح بده")).toBe(true);
   });
 
@@ -13,13 +14,8 @@ describe("SHIWA AI Friend", () => {
     expect(shouldAskAi("   ")).toBe(false);
   });
 
-  it("always triggers when replying to an AI message", () => {
-    expect(
-      shouldAskAi("دقیقا موافقم باهات", { id: "shiwa-ai-1", from: "ai", preview: "جانم رفقای من، در خدمتم!" }),
-    ).toBe(true);
-    expect(
-      shouldAskAi("دقیقا موافقم باهات", { id: "msg-1", from: "them", preview: "سلام" }),
-    ).toBe(false);
+  it("always answers a reply to an AI message, even without a question or mention", () => {
+    expect(shouldAskAi("مرسی، بیشتر توضیح بده", true)).toBe(true);
   });
 
   it("reads persisted room mode markers", () => {

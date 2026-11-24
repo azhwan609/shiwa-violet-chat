@@ -1323,8 +1323,8 @@ export function ChatScreen() {
   );
 
   const askAiFriend = useCallback(
-    (text: string, requestId: string, force = false, replyToText?: string) => {
-      if (!aiActive || !room || (!force && !shouldAskAi(text))) return;
+    (text: string, requestId: string, force = false, replyContext?: string) => {
+      if (!aiActive || !room || !shouldAskAi(text, force)) return;
       const senderId = deviceIdRef.current ?? "shiwa-device";
       setAiTyping(true);
       void sendRoomBroadcast("ai-typing", { senderId, typing: true }, 0);
@@ -1332,9 +1332,13 @@ export function ChatScreen() {
         try {
           // Give the send operation a moment to reach durable history before reading context.
           await new Promise((resolve) => setTimeout(resolve, 450));
-          const payload = replyToText
-            ? { action: "reply", roomId: room.id, requestId, text, replyToText }
-            : { action: "reply", roomId: room.id, requestId, text };
+          const payload = {
+            action: "reply",
+            roomId: room.id,
+            requestId,
+            text,
+            ...(replyContext ? { replyContext } : {}),
+          };
           const result = room.relay
             ? await requestDeviceAi<{ message: { id: string; text: string; createdAt: number } }>(payload)
             : await (async () => {
@@ -1368,30 +1372,20 @@ export function ChatScreen() {
     [aiActive, room, sendRoomBroadcast],
   );
 
-  /** Double-tap an AI bubble: treat it as an explicit request for the AI to answer that message. */
-  const onAiDoubleTap = useCallback(
-    (message: ChatMessage) => {
-      if (message.from !== "ai" || !message.text) return;
-      if (!aiActive) {
-        toast.info("First turn on the AI Friend button to chat with it.");
-        return;
-      }
-      askAiFriend(message.text, aiTapRequestId(message.id), true);
-    },
-    [aiActive, askAiFriend],
-  );
-
   const onSendText = useCallback(
     (text: string) => {
-      const activeReply = replyRef.current;
+      const replyToMessage = replyRef.current;
+      const replyContext = replyToMessage?.from === "ai"
+        ? messagesRef.current.find((message) => message.id === replyToMessage.id)?.text ?? replyToMessage.preview
+        : undefined;
       const clientId = enqueue({ kind: "text", text });
       if (!room) {
         dispatch({ type: "failed", id: clientId });
         toast.error("Join a chat room before sending messages.");
         return;
       }
-      const replyingToAi = activeReply?.from === "ai";
-      askAiFriend(text, clientId, replyingToAi, replyingToAi ? activeReply.preview : undefined);
+      if (replyToMessage?.from === "ai") askAiFriend(text, clientId, true, replyContext);
+      else askAiFriend(text, clientId);
 
       const createdAt = Date.now();
       const expiresAt = expiryFor(createdAt, timerRef.current);
@@ -1726,6 +1720,17 @@ export function ChatScreen() {
       setReplyTo({ id: message.id, from: message.from, preview: previewOf(message) }),
     [],
   );
+  const onAiDoubleTap = useCallback(
+    (message: ChatMessage) => {
+      if (message.from !== "ai" || !message.text) return;
+      if (!aiActive) {
+        toast.info("First turn on the AI Friend button to chat with it.");
+        return;
+      }
+      askAiFriend("یکی از دوست‌ها روی پیامت دوبار زده؛ با یک جواب کوتاه و مرتبط ادامه بده.", aiTapRequestId(message.id), true, message.text);
+    },
+    [aiActive, askAiFriend],
+  );
   const onCancelReply = useCallback(() => setReplyTo(null), []);
 
   const onBack = useCallback(() => {
@@ -1872,8 +1877,8 @@ export function ChatScreen() {
           </div>
         )}
         {aiTyping && (
-          <div role="status" aria-live="polite" aria-label="AI is typing" className="flex h-8 shrink-0 items-center gap-2 px-4">
-            <span aria-hidden="true" className="text-[18px] leading-none">🤖</span>
+          <div role="status" aria-label="AI Friend is typing" aria-live="polite" className="flex h-8 shrink-0 items-center gap-2 px-4 text-[#0084FF]">
+            <span aria-hidden="true" className="text-[18px]">🤖</span>
             <span aria-hidden="true" className="flex gap-1">
               <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0084FF] [animation-delay:-.2s]" />
               <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0084FF] [animation-delay:-.1s]" />
@@ -1899,6 +1904,9 @@ export function ChatScreen() {
           timerSeconds={timer}
           onTimerChange={setTimer}
           enterToSend={settings.enterToSend}
+          aiActive={aiActive}
+          aiBusy={aiToggleBusy}
+          onToggleAi={onToggleAi}
           onSendText={onSendText}
           onSendImage={onSendImage}
           onSendAudio={onSendAudio}
@@ -1912,9 +1920,6 @@ export function ChatScreen() {
           relayOn={relayActive}
           autoRelay={relayActive && !relayMode}
           onRelayToggle={onProxyToggle}
-          aiActive={aiActive}
-          aiBusy={aiToggleBusy}
-          onToggleAi={onToggleAi}
         />
       </div>
       <SettingsDialog

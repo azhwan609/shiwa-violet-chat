@@ -11,8 +11,7 @@ type Props = {
   message: ChatMessage;
   contactName: string;
   onReply: (m: ChatMessage) => void;
-  /** Double-tap on an AI bubble asks the AI Friend to answer that message. */
-  onAiDoubleTap?: ((m: ChatMessage) => void) | undefined;
+  onAiDoubleTap: (m: ChatMessage) => void;
 };
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -46,13 +45,13 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
 
   return (
     <div
-      className={cn("relative flex touch-pan-y select-none px-[11px] py-[3px]", mine ? "justify-end" : "justify-start", fromAi && "mt-3 ps-[22px]")}
+      className={cn("relative flex touch-pan-y select-none px-[11px] py-[3px]", mine ? "justify-end" : "justify-start")}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onEnd}
       onPointerCancel={onEnd}
       onPointerLeave={() => start.current && onEnd()}
-      onDoubleClick={() => (fromAi && onAiDoubleTap ? onAiDoubleTap(message) : onReply(message))}
+      onDoubleClick={() => fromAi ? onAiDoubleTap(message) : onReply(message)}
     >
       <span
         aria-hidden
@@ -68,7 +67,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
           mine
             ? "chat-bubble-out text-white"
             : fromAi
-              ? "chat-bubble-ai pl-7 pt-3 text-white"
+              ? "chat-bubble-ai pt-7 text-white"
               : "chat-bubble-in text-[#18181B]",
           message.kind === "image" && "p-1.5",
         )}
@@ -77,18 +76,17 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
         {fromAi && (
           <span
             aria-hidden="true"
-            className="ai-avatar-ring pointer-events-none absolute -top-4 -left-4 z-10 grid h-10 w-10 place-items-center rounded-full p-[2px]"
+            className="absolute -left-2 -top-3 grid h-10 w-10 place-items-center rounded-full p-[2px] text-[23px] shadow-[0_0_16px_rgba(0,132,255,.42)]"
+            style={{ background: "linear-gradient(135deg, #0084FF, #6C38FF)" }}
           >
-            <span className="grid h-full w-full place-items-center rounded-full bg-[#16161B] text-[20px] leading-none">
-              🤖
-            </span>
+            <span className="grid h-full w-full place-items-center rounded-full bg-[#242428]">🤖</span>
           </span>
         )}
         {message.replyTo && (
           <div
             className={cn(
               "mb-1.5 rounded-[12px] border-s-[3px] px-2.5 py-1.5 text-[13px] leading-snug",
-              mine || fromAi ? "border-white/70 bg-black/20 text-white" : "border-[#476C55] bg-black/[0.07] text-[#18181B]",
+              mine || fromAi ? "border-white/70 bg-black/10 text-white" : "border-[#476C55] bg-black/[0.07] text-[#18181B]",
               message.kind === "image" && "mx-1 mt-1",
             )}
           >

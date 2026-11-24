@@ -1,9 +1,10 @@
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Check, Mic, MicOff, Paperclip, Timer, X } from "lucide-react";
+import { Check, Mic, MicOff, Paperclip, Timer, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { SELF_DESTRUCT_OPTIONS, type ReplyRef } from "@/lib/chat-state";
+import { formatDuration } from "./AudioPlayer";
 import { EmojiPicker } from "./EmojiPicker";
 import { PhotoEditor } from "./PhotoEditor";
 import { CameraIcon, GalleryIcon, PlusCircleIcon, SmileyIcon } from "./icons";
@@ -15,9 +16,12 @@ type Props = {
   timerSeconds: number;
   onTimerChange: (s: number) => void;
   enterToSend: boolean;
+  aiActive: boolean;
+  aiBusy: boolean;
+  onToggleAi: () => void;
   onSendText: (text: string) => void;
   onSendImage: (dataUrl: string, caption: string) => void;
-  onSendAudio?: (url: string, durationMs: number) => void;
+  onSendAudio: (url: string, durationMs: number) => void;
   onSendFile: (url: string, name: string) => void;
   onTyping?: (draft: string) => void;
   dictationText?: string;
@@ -28,9 +32,6 @@ type Props = {
   relayOn?: boolean;
   autoRelay?: boolean;
   onRelayToggle?: () => void;
-  aiActive?: boolean;
-  aiBusy?: boolean;
-  onToggleAi?: () => void;
 };
 
 const toolBtn =
@@ -42,12 +43,17 @@ export const Composer = memo(function Composer(p: Props) {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
   const [editing, setEditing] = useState<File | null>(null);
+  const [recStart, setRecStart] = useState<number | null>(null);
+  const [now, setNow] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const lastDictationTick = useRef(0);
   const dictationBase = useRef<string | null>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const chunks = useRef<Blob[]>([]);
+  const cancelled = useRef(false);
 
   useEffect(() => {
     const el = input.current;
@@ -74,6 +80,12 @@ export const Composer = memo(function Composer(p: Props) {
   useEffect(() => {
     if (p.replyTo) input.current?.focus();
   }, [p.replyTo]);
+
+  useEffect(() => {
+    if (recStart === null) return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [recStart]);
 
   const send = useCallback(() => {
     const value = text.trim();
@@ -117,6 +129,41 @@ export const Composer = memo(function Composer(p: Props) {
     setEditing(f);
   };
 
+  const startRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast.error("Voice messages aren't supported on this device");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      chunks.current = [];
+      cancelled.current = false;
+      const startedAt = Date.now();
+      rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const duration = Date.now() - startedAt;
+        setRecStart(null);
+        if (cancelled.current || duration < 400) return;
+        const blob = new Blob(chunks.current, { type: rec.mimeType || "audio/webm" });
+        p.onSendAudio(URL.createObjectURL(blob), duration);
+      };
+      rec.start();
+      recorder.current = rec;
+      setRecStart(startedAt);
+      setNow(startedAt);
+    } catch {
+      toast.error("Microphone access was blocked");
+    }
+  };
+
+  const stopRecording = (cancel: boolean) => {
+    cancelled.current = cancel;
+    recorder.current?.stop();
+    recorder.current = null;
+  };
+
   const timerLabel = SELF_DESTRUCT_OPTIONS.find((o) => o.seconds === p.timerSeconds)?.label;
 
   return (
@@ -131,15 +178,25 @@ export const Composer = memo(function Composer(p: Props) {
         </div>
       )}
 
-      <div className="flex min-h-[54px] items-center rounded-full border border-white/[0.03] bg-[#16161A] ps-5 pe-3">
-        <textarea ref={input} rows={1} dir="auto" value={text} enterKeyHint={p.enterToSend ? "send" : "enter"} autoCapitalize="sentences" spellCheck onChange={(e) => { setText(e.target.value); p.onTyping?.(e.target.value); }} onKeyDown={onKey} placeholder="Message" aria-label="Message" className="scrollbar-none min-h-[52px] max-h-[288px] min-w-0 flex-1 resize-none touch-pan-y transform-gpu bg-transparent py-3 text-[16px] leading-6 text-foreground outline-none placeholder:text-[#757580]" />
-        <div className="flex h-[54px] shrink-0 items-center ps-2">
-          <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
-            <PopoverTrigger asChild><button type="button" aria-label="Emoji" className="grid h-8 w-8 place-items-center text-[#0084FF] active:scale-90"><SmileyIcon size={24} /></button></PopoverTrigger>
-            <PopoverContent side="top" align="end" sideOffset={12} onOpenAutoFocus={(e) => e.preventDefault()} className="w-[320px] rounded-2xl border-border bg-popover p-1"><EmojiPicker onPick={insertEmoji} /></PopoverContent>
-          </Popover>
+      {recStart !== null ? (
+        <div className="flex h-[42px] items-center gap-3 rounded-full bg-composer ps-4 pe-[7px]">
+          <span className="h-2.5 w-2.5 shrink-0 animate-rec-blink rounded-full bg-recording" />
+          <span className="text-[17px] tabular-nums">{formatDuration(now - recStart)}</span>
+          <span className="flex-1 truncate text-[15px] text-muted-foreground">Recording…</span>
+          <button type="button" aria-label="Discard recording" onClick={() => stopRecording(true)} className={toolBtn}><Trash2 size={20} /></button>
+          <button type="button" aria-label="Send voice message" onClick={() => stopRecording(false)} className="grid h-8 w-8 shrink-0 place-items-center text-primary active:scale-90">Voice</button>
         </div>
-      </div>
+      ) : (
+        <div className="flex min-h-[54px] items-center rounded-full border border-white/[0.03] bg-[#16161A] ps-5 pe-3">
+          <textarea ref={input} rows={1} dir="auto" value={text} enterKeyHint={p.enterToSend ? "send" : "enter"} autoCapitalize="sentences" spellCheck onChange={(e) => { setText(e.target.value); p.onTyping?.(e.target.value); }} onKeyDown={onKey} placeholder="Message" aria-label="Message" className="scrollbar-none min-h-[52px] max-h-[288px] min-w-0 flex-1 resize-none touch-pan-y transform-gpu bg-transparent py-3 text-[16px] leading-6 text-foreground outline-none placeholder:text-[#757580]" />
+          <div className="flex h-[54px] shrink-0 items-center ps-2">
+            <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
+              <PopoverTrigger asChild><button type="button" aria-label="Emoji" className="grid h-8 w-8 place-items-center text-[#0084FF] active:scale-90"><SmileyIcon size={24} /></button></PopoverTrigger>
+              <PopoverContent side="top" align="end" sideOffset={12} onOpenAutoFocus={(e) => e.preventDefault()} className="w-[320px] rounded-2xl border-border bg-popover p-1"><EmojiPicker onPick={insertEmoji} /></PopoverContent>
+            </Popover>
+          </div>
+        </div>
+      )}
 
       <div className="mt-3 flex items-center justify-between gap-1.5">
         <Popover open={plusOpen} onOpenChange={setPlusOpen}>
@@ -153,20 +210,7 @@ export const Composer = memo(function Composer(p: Props) {
         </Popover>
         <button type="button" aria-label="Camera" onClick={() => cameraInput.current?.click()} className={toolBtn}><CameraIcon size={26} /></button>
         <button type="button" aria-label="Gallery" onClick={() => galleryInput.current?.click()} className={toolBtn}><GalleryIcon size={26} /></button>
-        <button
-          type="button"
-          aria-label={p.aiActive ? "Turn off AI Friend" : "Turn on AI Friend"}
-          aria-pressed={!!p.aiActive}
-          onClick={p.onToggleAi}
-          disabled={p.aiBusy}
-          className={cn(
-            toolBtn,
-            "text-[23px] leading-none disabled:opacity-50",
-            p.aiActive && "bg-[#0084FF]/15 ring-2 ring-[#0084FF]/70 shadow-[0_0_14px_rgba(0,132,255,0.65)]",
-          )}
-        >
-          <span aria-hidden="true">🤖</span>
-        </button>
+        <button type="button" aria-label={p.aiActive ? "Turn off SHIWA AI Friend" : "Turn on SHIWA AI Friend"} aria-pressed={p.aiActive} title={p.aiActive ? "رفیق هوشمند فعاله" : "رفیق هوشمند"} onClick={p.onToggleAi} disabled={p.aiBusy} className={cn(toolBtn, "text-[24px] leading-none disabled:opacity-50", p.aiActive && "ring-2 ring-[#0084FF]/45 shadow-[0_0_12px_rgba(0,132,255,.38)]")}>🤖</button>
         {timerLabel && p.timerSeconds > 0 && <span className="text-xs text-muted-foreground">Timer · {timerLabel}</span>}
 
         <button type="button" aria-label={p.relayOn ? "Turn off secure VPN relay" : "Turn on secure VPN relay"} aria-pressed={!!p.relayOn} title={p.autoRelay ? "VPN relay on automatically" : p.relayOn ? "VPN relay on" : "VPN relay off"} onClick={p.onRelayToggle} onMouseDown={(event) => event.preventDefault()} className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-full border-0 bg-[#0084FF] text-[10px] font-black tracking-[.04em] text-black transition active:scale-90", p.relayOn ? "ring-2 ring-[#0084FF]/35" : "")}>VPN</button>

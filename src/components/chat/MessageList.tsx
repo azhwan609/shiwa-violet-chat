@@ -38,8 +38,7 @@ type Props = {
   contact: Contact;
   messages: ChatMessage[];
   onReply: (m: ChatMessage) => void;
-  /** Double-tap on an AI bubble asks the AI Friend to answer that message. */
-  onAiDoubleTap?: ((m: ChatMessage) => void) | undefined;
+  onAiDoubleTap: (m: ChatMessage) => void;
 };
 
 /** Transcript and away alerts for new incoming messages. */
