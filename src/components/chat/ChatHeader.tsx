@@ -18,7 +18,7 @@ function IranClock() {
   const [time, setTime] = useState("");
 
   useEffect(() => {
-    const formatter = new Intl.DateTimeFormat("fa-IR", {
+    const formatter = new Intl.DateTimeFormat("en-GB", {
       timeZone: "Asia/Tehran",
       hour: "2-digit",
       minute: "2-digit",
@@ -36,8 +36,8 @@ function IranClock() {
 
   return (
     <div aria-label="ساعت زنده ایران" title="ساعت رسمی منطقه زمانی تهران" className="ms-2 flex shrink-0 flex-col items-center justify-center leading-none">
-      <span className="text-[10px] font-semibold tracking-[.08em] text-white/55">IRAN</span>
-      <span aria-live="off" className="mt-1 font-mono text-[11px] font-semibold tabular-nums text-cyan-300">{time || "--:--:--"}</span>
+      <span className="text-[10px] font-semibold tracking-[.08em] text-cyan-200/70">IRAN</span>
+      <span aria-live="off" className="mt-1 font-mono text-[12px] font-bold tabular-nums tracking-[.12em] text-cyan-200">{time || "--:--:--"}</span>
     </div>
   );
 }

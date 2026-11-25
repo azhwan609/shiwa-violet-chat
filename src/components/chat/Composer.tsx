@@ -230,7 +230,7 @@ export const Composer = memo(function Composer(p: Props) {
         </Popover>
         <button type="button" aria-label="Camera" onClick={() => cameraInput.current?.click()} className={toolBtn}><CameraIcon size={26} /></button>
         <button type="button" aria-label="Gallery" onClick={() => galleryInput.current?.click()} className={toolBtn}><GalleryIcon size={26} /></button>
-        <button type="button" aria-label={p.aiActive ? "Turn off SHIWA AI Friend" : "Turn on SHIWA AI Friend"} aria-pressed={p.aiActive} title={p.aiActive ? "رفیق هوشمند فعاله" : "رفیق هوشمند"} onClick={p.onToggleAi} disabled={p.aiBusy} className={cn("grid h-[38px] w-[33px] shrink-0 place-items-center rounded-full text-[24px] leading-none transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", p.aiActive && "ring-2 ring-[#0084FF]/45 shadow-[0_0_12px_rgba(0,132,255,.38)]")}>
+        <button type="button" aria-label={p.aiActive ? "Turn off SHIWA AI Friend" : "Turn on SHIWA AI Friend"} aria-pressed={p.aiActive} title={p.aiActive ? "رفیق هوشمند فعاله" : "رفیق هوشمند"} onClick={p.onToggleAi} disabled={p.aiBusy} className={cn("me-2 grid h-[38px] w-[33px] shrink-0 place-items-center rounded-[12px] text-[24px] leading-none transition-all active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", p.aiActive && "bg-[#3FB8B0] shadow-[0_0_10px_rgba(63,184,176,.45)]")}>
           <span aria-hidden="true">🤖</span>
         </button>
         {timerLabel && p.timerSeconds > 0 && <span className="text-xs text-muted-foreground">Timer · {timerLabel}</span>}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { Bot } from "lucide-react";
+import { Bot, Check } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -35,6 +35,17 @@ import { IntroVideo } from "./IntroVideo";
 import { InviteScreen } from "./InviteScreen";
 import { SHIWA } from "./contact";
 import { useChatSettings } from "./useChatSettings";
+
+function showControlCheck() {
+  toast.custom(
+    () => (
+      <span role="status" aria-label="Done" className="grid h-7 w-7 place-items-center rounded-full bg-emerald-500/15 text-emerald-400 shadow-[0_0_12px_rgba(52,211,153,.22)]">
+        <Check size={17} strokeWidth={3} />
+      </span>
+    ),
+    { duration: 700, position: "top-right", unstyled: true },
+  );
+}
 
 const STORE_KEY = "shiwa.messages.v1";
 /** Messages older than this (set by Reset invite) are never shown again on this device. */
@@ -1221,7 +1232,7 @@ export function ChatScreen() {
   const toggleVoiceTyping = useCallback(() => {
     if (voiceEnabledRef.current) {
       stopVoiceTyping();
-      toast.info("Voice dictation stopped.");
+      showControlCheck();
       return;
     }
     const browserWindow = window as typeof window & {
@@ -1280,6 +1291,7 @@ export function ChatScreen() {
       recognitionRef.current = recognition;
       recognition.start();
       setIsVoiceTyping(true);
+      showControlCheck();
     } catch {
       voiceEnabledRef.current = false;
       setIsVoiceTyping(false);
@@ -1784,7 +1796,7 @@ export function ChatScreen() {
           },
         });
       }
-      toast.success(result.active ? "رفیق هوشمند به جمع‌تون پیوست!" : "رفیق هوشمند فعلاً رفت استراحت.");
+      showControlCheck();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "AI Friend could not be updated.");
     } finally {
@@ -1795,7 +1807,7 @@ export function ChatScreen() {
   const onProxyToggle = useCallback(() => {
     if (relayMode) {
       setRelayMode(false);
-      toast.info("Direct connection enabled.");
+      showControlCheck();
       return;
     }
     if (!relayCapable) {
@@ -1803,7 +1815,7 @@ export function ChatScreen() {
       return;
     }
     setRelayMode(true);
-    toast.success("Secure VPN relay on · messages and photos travel through SHIWA's server.");
+    showControlCheck();
   }, [relayCapable, relayMode]);
 
   if (stage === "intro") {
