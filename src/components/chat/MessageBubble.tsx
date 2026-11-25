@@ -130,7 +130,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
           <>
             <span
               aria-hidden="true"
-              className="ai-agent-badge absolute -left-1 -top-2 grid h-8 w-8 place-items-center"
+              className="ai-agent-badge absolute -left-1 -top-2 grid h-9 w-9 place-items-center"
             >
               <img src="/ai-agent-icon.svg" alt="" aria-hidden="true" className="ai-agent-icon h-full w-full object-contain" />
             </span>
@@ -177,9 +177,11 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
           <p
             dir="auto"
             className={cn(
-              "whitespace-pre-wrap break-words text-[length:var(--chat-size)] leading-[1.45]",
+              "whitespace-pre-wrap break-words",
+              fromAi ? "font-medium text-[18px] leading-[1.7]" : "text-[length:var(--chat-size)] leading-[1.45]",
               message.kind === "image" && "px-2 pt-1.5",
             )}
+            style={fromAi ? { fontFamily: '"Vazirmatn", sans-serif' } : undefined}
           >
             {message.text}
           </p>
