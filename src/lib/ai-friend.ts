@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@/lib/chat-state";
+import type { ChatMessage, ReplyRef } from "@/lib/chat-state";
 
 export const AI_MODE_ON_MARKER = "__SHIWA_AI_MODE_ON__";
 export const AI_MODE_OFF_MARKER = "__SHIWA_AI_MODE_OFF__";
@@ -27,9 +27,10 @@ export function aiTapRequestId(messageId: string): string {
 }
 
 /** Ask AI for direct mentions or unmistakable questions; ordinary friend chat stays uninterrupted. */
-export function shouldAskAi(text: string): boolean {
+export function shouldAskAi(text: string, replyTo?: ReplyRef | null): boolean {
   const normalized = text.trim().toLocaleLowerCase("fa-IR");
   if (!normalized) return false;
+  if (replyTo?.from === "ai") return true;
   if (/(?:@ai\b|@bot\b|هوش\s*مصنوعی|رفیق\s*هوشمند|ربات)/iu.test(normalized)) return true;
   return /[؟?]/u.test(normalized) ||
     /(?:^|\s)(?:چی|چیه|چرا|چطور|چجوری|کجا|کی|کدوم|آیا|میشه|میتونی|می‌تونی|میتونید|می‌تونید)(?:\s|$)/u.test(normalized);

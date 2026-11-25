@@ -13,6 +13,15 @@ describe("SHIWA AI Friend", () => {
     expect(shouldAskAi("   ")).toBe(false);
   });
 
+  it("always triggers when replying to an AI message", () => {
+    expect(
+      shouldAskAi("دقیقا موافقم باهات", { id: "shiwa-ai-1", from: "ai", preview: "جانم رفقای من، در خدمتم!" }),
+    ).toBe(true);
+    expect(
+      shouldAskAi("دقیقا موافقم باهات", { id: "msg-1", from: "them", preview: "سلام" }),
+    ).toBe(false);
+  });
+
   it("reads persisted room mode markers", () => {
     expect(aiModeFromStoredMessage("shiwa-ai-mode-on-123", null)).toBe(true);
     expect(aiModeFromStoredMessage("shiwa-ai-mode-off-123", null)).toBe(false);

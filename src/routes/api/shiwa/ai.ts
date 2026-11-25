@@ -28,6 +28,7 @@ const requestSchema = z.discriminatedUnion("action", [
     roomId: z.string().uuid(),
     requestId: z.string().min(1).max(80).regex(/^[A-Za-z0-9-]+$/),
     text: z.string().trim().min(1).max(2_000),
+    replyToText: z.string().trim().min(1).max(700).optional(),
     secret: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   }),
 ]);
@@ -261,7 +262,7 @@ async function buildContextualGreeting(history: Array<RoomRow | RelayRow>, signa
         role: "user",
         content: `این آخرین پیام‌های گفت‌وگوی دو دوست است:\n${recent.join("\n")}\n\nتو تازه به این گفت‌وگو پیوسته‌ای. فقط یک جملهٔ ورودی کوتاه، گرم و شوخ‌طبعانه بنویس که نشان بدهد موضوع بحثشان را فهمیده‌ای و آمادهٔ کمک هستی. حداکثر ۲۵ کلمه، بدون سؤال اضافه.`,
       },
-    ], 90, signal);
+    ], 220, signal);
     return greeting.slice(0, 300);
   } catch (error) {
     console.warn("Contextual AI greeting failed, using fallback", error);
@@ -269,7 +270,15 @@ async function buildContextualGreeting(history: Array<RoomRow | RelayRow>, signa
   }
 }
 
-async function askLovable(history: Array<RoomRow | RelayRow>, requestId: string, text: string, identity: Identity, roomId: string, signal: AbortSignal): Promise<string> {
+async function askLovable(
+  history: Array<RoomRow | RelayRow>,
+  requestId: string,
+  text: string,
+  replyToText: string | undefined,
+  identity: Identity,
+  roomId: string,
+  signal: AbortSignal,
+): Promise<string> {
   const apiKey = process.env["LOVABLE_API_KEY"];
   if (!apiKey) throw new Error("AI Friend is not configured on this SHIWA deployment yet.");
 
@@ -282,7 +291,10 @@ async function askLovable(history: Array<RoomRow | RelayRow>, requestId: string,
       role: row.client_id?.startsWith(AI_MESSAGE_PREFIX) ? "assistant" as const : "user" as const,
       content: `${row.client_id?.startsWith(AI_MESSAGE_PREFIX) ? "هوش مصنوعی SHIWA" : "یکی از دو دوست"}: ${(row.body ?? "").slice(0, 700)}`,
     }));
-  if (!hasCurrentMessage) prior.push({ role: "user", content: `یکی از دو دوست: ${text.slice(0, 700)}` });
+  const currentContent = replyToText
+    ? `یکی از دو دوست در پاسخ به پیام قبلی تو («${replyToText.slice(0, 350)}»): ${text.slice(0, 700)}`
+    : `یکی از دو دوست: ${text.slice(0, 700)}`;
+  if (!hasCurrentMessage || replyToText) prior.push({ role: "user", content: currentContent });
   const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
     signal,
@@ -384,7 +396,7 @@ export const Route = createFileRoute("/api/shiwa/ai")({
               message: { id: replyId, text: existing.body ?? "", createdAt: Date.parse(existing.created_at) },
             }, { headers });
           }
-          const reply = await askLovable(history, input.requestId, input.text, identity, input.roomId, request.signal);
+          const reply = await askLovable(history, input.requestId, input.text, input.replyToText, identity, input.roomId, request.signal);
           return Response.json({ message: { id: replyId, text: reply, createdAt: Date.now() } }, { headers });
         } catch (error) {
           if (request.signal.aborted) return errorResponse("AI request was cancelled.", 499);

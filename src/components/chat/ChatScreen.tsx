@@ -1323,7 +1323,7 @@ export function ChatScreen() {
   );
 
   const askAiFriend = useCallback(
-    (text: string, requestId: string, force = false) => {
+    (text: string, requestId: string, force = false, replyToText?: string) => {
       if (!aiActive || !room || (!force && !shouldAskAi(text))) return;
       const senderId = deviceIdRef.current ?? "shiwa-device";
       setAiTyping(true);
@@ -1332,7 +1332,9 @@ export function ChatScreen() {
         try {
           // Give the send operation a moment to reach durable history before reading context.
           await new Promise((resolve) => setTimeout(resolve, 450));
-          const payload = { action: "reply", roomId: room.id, requestId, text };
+          const payload = replyToText
+            ? { action: "reply", roomId: room.id, requestId, text, replyToText }
+            : { action: "reply", roomId: room.id, requestId, text };
           const result = room.relay
             ? await requestDeviceAi<{ message: { id: string; text: string; createdAt: number } }>(payload)
             : await (async () => {
@@ -1381,13 +1383,15 @@ export function ChatScreen() {
 
   const onSendText = useCallback(
     (text: string) => {
+      const activeReply = replyRef.current;
       const clientId = enqueue({ kind: "text", text });
       if (!room) {
         dispatch({ type: "failed", id: clientId });
         toast.error("Join a chat room before sending messages.");
         return;
       }
-      askAiFriend(text, clientId);
+      const replyingToAi = activeReply?.from === "ai";
+      askAiFriend(text, clientId, replyingToAi, replyingToAi ? activeReply.preview : undefined);
 
       const createdAt = Date.now();
       const expiresAt = expiryFor(createdAt, timerRef.current);
@@ -1843,9 +1847,6 @@ export function ChatScreen() {
           onCall={onCall}
           onVideo={onVideo}
           onSettings={onSettings}
-          onToggleAi={onToggleAi}
-          aiActive={aiActive}
-          aiBusy={aiToggleBusy}
         />
         {aiActive && (
           <div role="status" aria-live="polite" className="flex h-7 shrink-0 items-center gap-1.5 px-4 text-[11px] font-semibold text-violet-300">
@@ -1871,13 +1872,12 @@ export function ChatScreen() {
           </div>
         )}
         {aiTyping && (
-          <div role="status" aria-live="polite" className="flex h-8 shrink-0 items-center gap-2 px-4 text-xs font-medium text-violet-300">
-            <span className="grid h-5 w-5 place-items-center rounded-full bg-[#8B5CF6]/20"><Bot size={13} /></span>
-            <span>هوش مصنوعی SHIWA · در حال پاسخ...</span>
+          <div role="status" aria-live="polite" aria-label="AI is typing" className="flex h-8 shrink-0 items-center gap-2 px-4">
+            <span aria-hidden="true" className="text-[18px] leading-none">🤖</span>
             <span aria-hidden="true" className="flex gap-1">
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8B5CF6] [animation-delay:-.2s]" />
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8B5CF6] [animation-delay:-.1s]" />
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8B5CF6]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0084FF] [animation-delay:-.2s]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0084FF] [animation-delay:-.1s]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0084FF]" />
             </span>
           </div>
         )}
@@ -1912,6 +1912,9 @@ export function ChatScreen() {
           relayOn={relayActive}
           autoRelay={relayActive && !relayMode}
           onRelayToggle={onProxyToggle}
+          aiActive={aiActive}
+          aiBusy={aiToggleBusy}
+          onToggleAi={onToggleAi}
         />
       </div>
       <SettingsDialog

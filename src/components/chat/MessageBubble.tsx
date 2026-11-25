@@ -1,5 +1,5 @@
 import { memo, useRef, useState, type PointerEvent } from "react";
-import { AlertCircle, Bot, Check, CheckCheck, Clock3, FileText, Reply, Timer } from "lucide-react";
+import { AlertCircle, Check, CheckCheck, Clock3, FileText, Reply, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/lib/chat-state";
 import { AudioPlayer } from "./AudioPlayer";
@@ -46,7 +46,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
 
   return (
     <div
-      className={cn("relative flex touch-pan-y select-none px-[11px] py-[3px]", mine ? "justify-end" : "justify-start")}
+      className={cn("relative flex touch-pan-y select-none px-[11px] py-[3px]", mine ? "justify-end" : "justify-start", fromAi && "mt-3 ps-[22px]")}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onEnd}
@@ -68,30 +68,32 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
           mine
             ? "chat-bubble-out text-white"
             : fromAi
-              ? "border border-[#8B5CF6]/50 bg-[#241B36] text-white shadow-[0_0_18px_rgba(139,92,246,.14)]"
+              ? "chat-bubble-ai pl-7 pt-3 text-white"
               : "chat-bubble-in text-[#18181B]",
           message.kind === "image" && "p-1.5",
         )}
         style={{ transform: `translateX(${dx}px)` }}
       >
         {fromAi && (
-          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-violet-300">
-            <span className="grid h-5 w-5 place-items-center rounded-full bg-[#8B5CF6]/20 ring-1 ring-[#8B5CF6]/60">
-              <Bot size={13} aria-hidden="true" />
+          <span
+            aria-hidden="true"
+            className="ai-avatar-ring pointer-events-none absolute -top-4 -left-4 z-10 grid h-10 w-10 place-items-center rounded-full p-[2px]"
+          >
+            <span className="grid h-full w-full place-items-center rounded-full bg-[#16161B] text-[20px] leading-none">
+              🤖
             </span>
-            هوش مصنوعی SHIWA
-          </div>
+          </span>
         )}
         {message.replyTo && (
           <div
             className={cn(
               "mb-1.5 rounded-[12px] border-s-[3px] px-2.5 py-1.5 text-[13px] leading-snug",
-              mine ? "border-white/70 bg-black/10 text-white" : "border-[#476C55] bg-black/[0.07] text-[#18181B]",
+              mine || fromAi ? "border-white/70 bg-black/20 text-white" : "border-[#476C55] bg-black/[0.07] text-[#18181B]",
               message.kind === "image" && "mx-1 mt-1",
             )}
           >
-            <div className={cn("font-bold", mine ? "text-white" : "text-[#476C55]")}>
-              {message.replyTo.from === "ai" ? "هوش مصنوعی SHIWA" : message.replyTo.from === "me" ? "You" : contactName}
+            <div className={cn("font-bold", mine || fromAi ? "text-white" : "text-[#476C55]")}>
+              {message.replyTo.from === "ai" ? "🤖" : message.replyTo.from === "me" ? "You" : contactName}
             </div>
             <div dir="auto" className="line-clamp-2 opacity-85">{message.replyTo.preview}</div>
           </div>
