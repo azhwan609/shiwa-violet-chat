@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type AnimationEvent, type KeyboardEvent } from "react";
 import { Check, Mic, MicOff, Paperclip, Timer, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -45,7 +45,9 @@ export const Composer = memo(function Composer(p: Props) {
   const [editing, setEditing] = useState<File | null>(null);
   const [recStart, setRecStart] = useState<number | null>(null);
   const [now, setNow] = useState(0);
+  const [sendLaunching, setSendLaunching] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const sendButton = useRef<HTMLButtonElement>(null);
   const lastDictationTick = useRef(0);
   const dictationBase = useRef<string | null>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
@@ -100,6 +102,24 @@ export const Composer = memo(function Composer(p: Props) {
     p.onTyping?.("");
     input.current?.focus();
   }, [text, p]);
+
+  const launchSend = () => {
+    if (!text.trim()) {
+      send();
+      return;
+    }
+    setSendLaunching(false);
+    requestAnimationFrame(() => {
+      if (!sendButton.current) return;
+      void sendButton.current.offsetWidth;
+      setSendLaunching(true);
+    });
+    send();
+  };
+
+  const onSendAnimationEnd = (event: AnimationEvent<HTMLButtonElement>) => {
+    if (event.animationName === "sendFly") setSendLaunching(false);
+  };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && p.enterToSend && !e.nativeEvent.isComposing) {
@@ -214,10 +234,51 @@ export const Composer = memo(function Composer(p: Props) {
           <img src="/ai-agent-icon.svg" alt="" aria-hidden="true" className="h-6 w-6 object-contain" />
         </button>
         {timerLabel && p.timerSeconds > 0 && <span className="text-xs text-muted-foreground">Timer · {timerLabel}</span>}
-
-        <button type="button" aria-label={p.relayOn ? "Turn off secure VPN relay" : "Turn on secure VPN relay"} aria-pressed={!!p.relayOn} title={p.autoRelay ? "VPN relay on automatically" : p.relayOn ? "VPN relay on" : "VPN relay off"} onClick={p.onRelayToggle} onMouseDown={(event) => event.preventDefault()} className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-full border-0 bg-[#0084FF] text-[10px] font-black tracking-[.04em] text-black transition active:scale-90", p.relayOn ? "ring-2 ring-[#0084FF]/35" : "")}>VPN</button>
-        <button type="button" aria-label={p.voiceTyping ? "Stop Persian voice dictation" : "Start Persian voice dictation"} aria-pressed={!!p.voiceTyping} title={p.voiceTyping ? "Stop dictation" : "Persian voice dictation"} onClick={p.onToggleVoiceTyping} onMouseDown={(event) => event.preventDefault()} className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-full border-0 bg-[#0084FF] text-white transition active:scale-90", p.voiceTyping ? "ring-2 ring-white/40" : "")}>{p.voiceTyping ? <MicOff size={17} /> : <Mic size={17} />}</button>
-        <button type="button" aria-label="Send message" title="Send message" onClick={send} onMouseDown={(event) => event.preventDefault()} disabled={!text.trim()} className="send-pill shrink-0 select-none">Send</button>
+        <div dir="ltr" className="flex shrink-0 items-center gap-2">
+          <button type="button" aria-label={p.voiceTyping ? "Stop Persian voice dictation" : "Start Persian voice dictation"} aria-pressed={!!p.voiceTyping} title={p.voiceTyping ? "Stop dictation" : "Persian voice dictation"} onClick={p.onToggleVoiceTyping} onMouseDown={(event) => event.preventDefault()} className={cn("voice-action", p.voiceTyping && "on")}>
+            <svg viewBox="0 0 50 58" aria-hidden="true">
+              <defs>
+                <radialGradient id="vDisc" cx="50%" cy="40%" r="60%">
+                  <stop offset="0%" stopColor="#2a93ff" />
+                  <stop offset="100%" stopColor="#0066dd" />
+                </radialGradient>
+              </defs>
+              <rect x="0.6" y="0.6" width="48.8" height="56.8" rx="16" fill="#cfd3d9" />
+              <rect x="2.5" y="2.5" width="45" height="53" rx="14" fill="#ffffff" />
+              <rect x="11.1" y="27.9" width="2.6" height="2.6" rx="1.3" fill="#0084FF" />
+              <rect x="14" y="27.2" width="2.6" height="4" rx="1.3" fill="#0084FF" />
+              <rect x="16.8" y="25.45" width="2.6" height="7.5" rx="1.3" fill="#0084FF" />
+              <rect x="19.4" y="18.7" width="2.6" height="21" rx="1.3" fill="#0084FF" />
+              <rect x="22.3" y="25.2" width="2.6" height="8" rx="1.3" fill="#0084FF" />
+              <rect x="25.2" y="27.2" width="2.6" height="4" rx="1.3" fill="#0084FF" />
+              <rect x="27.9" y="22.2" width="2.6" height="14" rx="1.3" fill="#1f2a3c" />
+              <rect x="30.8" y="25.2" width="2.6" height="8" rx="1.3" fill="#1f2a3c" />
+              <rect x="33.6" y="27.7" width="2.6" height="3" rx="1.3" fill="#1f2a3c" />
+              <rect x="36.4" y="27.9" width="2.6" height="2.6" rx="1.3" fill="#1f2a3c" />
+            </svg>
+          </button>
+          <button type="button" aria-label={p.relayOn ? "Turn off secure VPN relay" : "Turn on secure VPN relay"} aria-pressed={!!p.relayOn} title={p.autoRelay ? "VPN relay on automatically" : p.relayOn ? "VPN relay on" : "VPN relay off"} onClick={p.onRelayToggle} onMouseDown={(event) => event.preventDefault()} className={cn("vpn-action", p.relayOn && "on")}>
+            <svg viewBox="0 0 46 54" aria-hidden="true">
+              <defs>
+                <linearGradient id="vpnRim" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#ffffff" />
+                  <stop offset="100%" stopColor="#cfd3d9" />
+                </linearGradient>
+              </defs>
+              <path d="M23 1 L44 8 L44 30 C44 43 35 50 23 53 C11 50 2 43 2 30 L2 8 Z" fill="url(#vpnRim)" />
+              <path d="M23 4 L41 10.5 L41 30 C41 41 33 47.5 23 50.5 C13 47.5 5 41 5 30 L5 10.5 Z" fill="#0080F0" />
+              <text x="23" y="24" textAnchor="middle" fontFamily="Arial, sans-serif" fontSize="8.5" fill="#fff">Super</text>
+              <text x="23" y="38" textAnchor="middle" fontFamily="Arial, sans-serif" fontSize="12" fontWeight="700" fill="#fff">VPN</text>
+            </svg>
+          </button>
+          <button ref={sendButton} type="button" aria-label="Send message" title="Send message" onClick={launchSend} onMouseDown={(event) => event.preventDefault()} onAnimationEnd={onSendAnimationEnd} disabled={!text.trim()} className={cn("send-action", sendLaunching && "launch")}>
+            <svg className="plane" viewBox="0 0 60 50" aria-hidden="true">
+              <path d="M8 26 L50 6 L36 44 L30 33 Z" fill="#0060C8" />
+              <path d="M30 33 L50 6 L32 30 Z" fill="#005AB8" />
+            </svg>
+            <span className="label">Send</span>
+          </button>
+        </div>
       </div>
 
       <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { pickImage(e.target.files?.[0]); e.target.value = ""; }} />
