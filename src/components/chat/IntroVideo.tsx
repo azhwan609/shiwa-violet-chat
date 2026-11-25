@@ -3,8 +3,7 @@ import { ArrowRight, Sparkles } from "lucide-react";
 
 type Props = { onSkip: () => void };
 
-const INTRO_SEEN_KEY = "shiwa.intro.seen.v2";
-const INTRO_VIDEO_URL = "https://api-f.streamable.com/api/v1/videos/xpro58/mp4";
+const INTRO_VIDEO_URL = "/shiwa-welcome.mp4";
 
 export function IntroVideo({ onSkip }: Props) {
   const [videoFailed, setVideoFailed] = useState(false);
@@ -15,11 +14,6 @@ export function IntroVideo({ onSkip }: Props) {
     if (leavingRef.current) return;
     leavingRef.current = true;
     setLeaving(true);
-    try {
-      localStorage.setItem(INTRO_SEEN_KEY, "1");
-    } catch {
-      // Navigation still works when storage is unavailable.
-    }
     window.setTimeout(onSkip, 180);
   }, [onSkip]);
 
@@ -76,5 +70,3 @@ export function IntroVideo({ onSkip }: Props) {
     </main>
   );
 }
-
-export { INTRO_SEEN_KEY };

@@ -1,5 +1,6 @@
-import { memo, useRef, useState, type PointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
 import { AlertCircle, Check, CheckCheck, Clock3, FileText, Reply, Timer } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/lib/chat-state";
 import { AI_NAME } from "@/lib/ai-friend";
@@ -22,20 +23,71 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
   const fromAi = message.from === "ai";
   const [dx, setDx] = useState(0);
   const start = useRef<{ x: number; y: number; axis: "h" | "v" | null } | null>(null);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggered = useRef(false);
+
+  const clearLongPress = () => {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
+  };
+
+  const copyMessageText = async () => {
+    if (!message.text) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(message.text);
+      toast.success("پیام کپی شد");
+    } catch {
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = message.text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.append(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        textarea.remove();
+        if (!copied) throw new Error("Copy command failed");
+        toast.success("پیام کپی شد");
+      } catch {
+        toast.error("کپی پیام انجام نشد");
+      }
+    }
+  };
+
+  useEffect(() => () => clearLongPress(), []);
 
   const onDown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    clearLongPress();
+    longPressTriggered.current = false;
     start.current = { x: e.clientX, y: e.clientY, axis: null };
+    if (message.text) {
+      longPressTimer.current = setTimeout(() => {
+        longPressTriggered.current = true;
+        void copyMessageText();
+      }, 550);
+    }
   };
   const onMove = (e: PointerEvent) => {
     const s = start.current;
     if (!s) return;
     const ddx = e.clientX - s.x;
     const ddy = e.clientY - s.y;
-    if (!s.axis && Math.hypot(ddx, ddy) > 8) s.axis = Math.abs(ddx) > Math.abs(ddy) ? "h" : "v";
+    if (!s.axis && Math.hypot(ddx, ddy) > 8) {
+      s.axis = Math.abs(ddx) > Math.abs(ddy) ? "h" : "v";
+      clearLongPress();
+    }
     if (s.axis === "h") setDx(Math.max(0, Math.min(SWIPE_MAX, ddx)));
   };
   const onEnd = () => {
+    clearLongPress();
+    if (longPressTriggered.current) {
+      longPressTriggered.current = false;
+      start.current = null;
+      setDx(0);
+      return;
+    }
     if (dx >= SWIPE_TRIGGER) {
       onReply(message);
       if (navigator.vibrate) navigator.vibrate(12);

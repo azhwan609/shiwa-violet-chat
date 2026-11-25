@@ -31,7 +31,7 @@ import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { SettingsDialog } from "./SettingsDialog";
-import { IntroVideo, INTRO_SEEN_KEY } from "./IntroVideo";
+import { IntroVideo } from "./IntroVideo";
 import { InviteScreen } from "./InviteScreen";
 import { SHIWA } from "./contact";
 import { useChatSettings } from "./useChatSettings";
@@ -48,7 +48,6 @@ function readClearedAt(): number {
   }
 }
 const INVITE_STORAGE_KEY = "shiwa.device_invite.v1";
-const INTRO_DURATION_MS = 10_000;
 const FALLBACK_INVITE_CODE = "SHIWA-7X9K2M4P";
 const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -307,6 +306,7 @@ export function ChatScreen() {
   const [realtimeDown, setRealtimeDown] = useState(false);
   const roomRef = useRef(room);
   roomRef.current = room;
+  const introFinishedRef = useRef(false);
   const lastRoomIdRef = useRef<string | null>(room?.id ?? null);
   const deviceRelayIdRef = useRef<string | null>(null);
   const deviceRegistrationRef = useRef<Promise<boolean> | null>(null);
@@ -384,7 +384,8 @@ export function ChatScreen() {
 
   const activateRoom = useCallback(async (nextRoom: Room, currentUserId: string) => {
     setRoom(nextRoom);
-    setStage("chat");
+    roomRef.current = nextRoom;
+    if (introFinishedRef.current) setStage("chat");
     const { data, error } = await supabase
       .from("messages")
       .select("*")
@@ -407,14 +408,6 @@ export function ChatScreen() {
       type: "hydrate",
       messages: chatReducer(local, { type: "hydrate", messages: remote }),
     });
-  }, []);
-
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(INTRO_SEEN_KEY) === "1") setStage("invite");
-    } catch {
-      /* Keep the intro when storage is unavailable. */
-    }
   }, []);
 
   // The local key is ready immediately; an existing authenticated session may optionally upgrade it.
@@ -1014,12 +1007,6 @@ export function ChatScreen() {
       /* Storage may be unavailable or full. */
     }
   }, [messages, hydrated]);
-
-  useEffect(() => {
-    if (stage !== "intro") return;
-    const timeout = setTimeout(() => setStage("invite"), INTRO_DURATION_MS);
-    return () => clearTimeout(timeout);
-  }, [stage]);
 
   useEffect(() => {
     if (!isVoiceTyping) return;
@@ -1738,6 +1725,10 @@ export function ChatScreen() {
     else toast("No connected conversation yet.");
   }, [room]);
   const onCall = useCallback(() => setCall("voice"), []);
+  const finishIntro = useCallback(() => {
+    introFinishedRef.current = true;
+    setStage(roomRef.current ? "chat" : "invite");
+  }, []);
   const onVideo = useCallback(() => setCall("video"), []);
   const onSettings = useCallback(() => setSettingsOpen(true), []);
   const onToggleAi = useCallback(async () => {
@@ -1816,7 +1807,7 @@ export function ChatScreen() {
   }, [relayCapable, relayMode]);
 
   if (stage === "intro") {
-    return <IntroVideo onSkip={() => setStage("invite")} />;
+    return <IntroVideo onSkip={finishIntro} />;
   }
 
   if (stage === "invite") {
