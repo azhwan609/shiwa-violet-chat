@@ -118,6 +118,11 @@
 .chat-bubble-in { background: #EFEFE8; box-shadow: inset 1px 2px 3px rgba(255,255,255,.8), inset -2px -2px 5px rgba(0,0,0,.12), 0 4px 14px rgba(0,0,0,.4); }
 .chat-bubble-out { background: #4A6E58; box-shadow: inset 1px 2px 3px rgba(255,255,255,.25), inset -2px -2px 5px rgba(0,0,0,.35), 0 4px 14px rgba(0,0,0,.4); }
 .chat-bubble-ai { border: 1px solid rgba(255,255,255,.12); background: linear-gradient(180deg, #3A3A3E 0%, #141416 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 18px rgba(255,255,255,.035), 0 5px 16px rgba(0,0,0,.36); }
+.ai-agent-badge { animation: ai-agent-float 3s ease-in-out infinite; }
+.ai-agent-icon { animation: ai-agent-glow 2s ease-in-out infinite alternate; }
+@keyframes ai-agent-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes ai-agent-glow { from { filter: drop-shadow(0 0 2px rgba(0,132,255,.35)); transform: scale(.96); } to { filter: drop-shadow(0 0 5px rgba(108,56,255,.75)); transform: scale(1.03); } }
+@media (prefers-reduced-motion: reduce) { .ai-agent-badge, .ai-agent-icon { animation: none; } }
 .chat-bubble::before { content: ""; position: absolute; z-index: -1; bottom: 3px; width: 18px; height: 18px; }
 .chat-bubble-in::before { inset-inline-start: -4px; background: #EFEFE8; border-end-start-radius: 16px; box-shadow: -2px 3px 7px rgba(0,0,0,.18); transform: rotate(-12deg); }
 .chat-bubble-out::before { inset-inline-end: -4px; background: #4A6E58; border-end-end-radius: 16px; box-shadow: 2px 3px 7px rgba(0,0,0,.25); transform: rotate(12deg); }

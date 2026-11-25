@@ -78,10 +78,12 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
           <>
             <span
               aria-hidden="true"
-              className="absolute -left-2 -top-3 grid h-10 w-10 place-items-center rounded-full p-[2px] text-[23px] shadow-[0_0_16px_rgba(0,132,255,.42)]"
+              className="ai-agent-badge absolute -left-2 -top-3 grid h-10 w-10 place-items-center rounded-full p-[2px] shadow-[0_0_16px_rgba(0,132,255,.42)]"
               style={{ background: "linear-gradient(135deg, #0084FF, #6C38FF)" }}
             >
-              <span className="grid h-full w-full place-items-center rounded-full bg-[#242428]">🤖</span>
+              <span className="grid h-full w-full place-items-center rounded-full bg-[#242428]">
+                <img src="/ai-agent-icon.svg" alt="" aria-hidden="true" className="ai-agent-icon h-8 w-8 object-contain" />
+              </span>
             </span>
             <span dir="ltr" className="absolute left-9 top-1 text-[15px] font-bold tracking-wide text-white/85">{AI_NAME}</span>
           </>
