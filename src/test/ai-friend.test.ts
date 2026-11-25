@@ -20,8 +20,8 @@ describe("SHIWA AI Friend", () => {
     expect(AI_NAME).toBe("𝔸𝕘𝕖𝕟𝕥");
   });
 
-  it("uses the exact requested greeting when no topic is available", () => {
-    expect(AI_GREETING).toBe("👀 سلام رفقای من در خدمتم】");
+  it("uses the exact requested greeting on activation", () => {
+    expect(AI_GREETING).toBe("👀 سـلام رڣـقـاے مـن در خـدمـتـم");
   });
 
   it("removes accidental speaker prefixes and repairs punctuation spacing", () => {

@@ -160,6 +160,13 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <Outlet />
       <Toaster position="top-center" />
+      <Toaster
+        id="control-checks"
+        position="top-right"
+        offset={{ top: "calc(env(safe-area-inset-top, 0px) + 8px)", right: "calc(env(safe-area-inset-right, 0px) + 8px)" }}
+        mobileOffset={{ top: "calc(env(safe-area-inset-top, 0px) + 8px)", right: "calc(env(safe-area-inset-right, 0px) + 8px)" }}
+        visibleToasts={1}
+      />
     </QueryClientProvider>
   );
 }

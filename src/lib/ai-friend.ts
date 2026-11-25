@@ -5,7 +5,7 @@ export const AI_MODE_OFF_MARKER = "__SHIWA_AI_MODE_OFF__";
 export const AI_MODE_ON_PREFIX = "shiwa-ai-mode-on-";
 export const AI_MODE_OFF_PREFIX = "shiwa-ai-mode-off-";
 export const AI_MESSAGE_PREFIX = "shiwa-ai-";
-export const AI_GREETING = "👀 سلام رفقای من در خدمتم】";
+export const AI_GREETING = "👀 سـلام رڣـقـاے مـن در خـدمـتـم";
 export const AI_NAME = "𝔸𝕘𝕖𝕟𝕥";
 
 export function aiModeFromStoredMessage(

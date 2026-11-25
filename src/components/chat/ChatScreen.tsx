@@ -39,11 +39,11 @@ import { useChatSettings } from "./useChatSettings";
 function showControlCheck() {
   toast.custom(
     () => (
-      <span role="status" aria-label="Done" className="grid h-7 w-7 place-items-center rounded-full bg-emerald-500/15 text-emerald-400 shadow-[0_0_12px_rgba(52,211,153,.22)]">
-        <Check size={17} strokeWidth={3} />
+      <span role="status" aria-label="Done" className="grid h-7 w-7 place-items-center rounded-full border border-emerald-300/80 bg-emerald-500/35 text-[#00F59B] shadow-[0_0_14px_rgba(16,185,129,.55)]">
+        <Check size={18} strokeWidth={3.5} />
       </span>
     ),
-    { duration: 700, position: "top-right", unstyled: true },
+    { duration: 700, position: "top-right", toasterId: "control-checks", unstyled: true },
   );
 }
 
