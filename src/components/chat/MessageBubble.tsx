@@ -83,7 +83,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
             >
               <span className="grid h-full w-full place-items-center rounded-full bg-[#242428]">🤖</span>
             </span>
-            <span dir="ltr" className="absolute left-9 top-1.5 text-[11px] font-semibold tracking-wide text-white/75">{AI_NAME}</span>
+            <span dir="ltr" className="absolute left-9 top-1 text-[15px] font-bold tracking-wide text-white/85">{AI_NAME}</span>
           </>
         )}
         {message.replyTo && (

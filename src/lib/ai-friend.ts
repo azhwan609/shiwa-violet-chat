@@ -26,6 +26,16 @@ export function aiTapRequestId(messageId: string): string {
   return `${AI_MESSAGE_PREFIX}tap-${messageId}`.replace(/[^A-Za-z0-9-]/g, "-").slice(0, 80);
 }
 
+/** Remove role labels and obvious Persian punctuation-spacing glitches from generated replies. */
+export function cleanAiReply(text: string): string {
+  return text
+    .trim()
+    .replace(/^(?:(?:𝔸𝕘𝕖𝕟𝕥|Agent|هوش\s*مصنوعی\s*SHIWA|رفیق\s*هوشمند)\s*[:：]\s*)+/iu, "")
+    .replace(/\s+([،.!؟?])/gu, "$1")
+    .replace(/([،.!؟?])(?=\S)/gu, "$1 ")
+    .trim();
+}
+
 /** Ask AI for forced replies, direct mentions, or unmistakable questions. */
 export function shouldAskAi(text: string, force = false): boolean {
   if (force) return true;

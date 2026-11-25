@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_NAME, aiModeFromStoredMessage, aiTapRequestId, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
+import { AI_NAME, aiModeFromStoredMessage, aiTapRequestId, cleanAiReply, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
 
 describe("SHIWA AI Friend", () => {
   it("responds to direct Persian mentions and questions", () => {
@@ -18,6 +18,12 @@ describe("SHIWA AI Friend", () => {
 
   it("uses the requested stylized Agent display name", () => {
     expect(AI_NAME).toBe("𝔸𝕘𝕖𝕟𝕥");
+  });
+
+  it("removes accidental speaker prefixes and repairs punctuation spacing", () => {
+    expect(cleanAiReply("Agent: قربون شماها.حرف زدن باهاتون خوبه")).toBe("قربون شماها. حرف زدن باهاتون خوبه");
+    expect(cleanAiReply("𝔸𝕘𝕖𝕟𝕥: سلام رفیق ، خوبی؟")).toBe("سلام رفیق، خوبی؟");
+    expect(cleanAiReply("جانم رفقای من، در خدمتم!")).toBe("جانم رفقای من، در خدمتم!");
   });
 
   it("does not interrupt ordinary friend conversation", () => {
