@@ -210,7 +210,9 @@ export const Composer = memo(function Composer(p: Props) {
         </Popover>
         <button type="button" aria-label="Camera" onClick={() => cameraInput.current?.click()} className={toolBtn}><CameraIcon size={26} /></button>
         <button type="button" aria-label="Gallery" onClick={() => galleryInput.current?.click()} className={toolBtn}><GalleryIcon size={26} /></button>
-        <button type="button" aria-label={p.aiActive ? "Turn off SHIWA AI Friend" : "Turn on SHIWA AI Friend"} aria-pressed={p.aiActive} title={p.aiActive ? "رفیق هوشمند فعاله" : "رفیق هوشمند"} onClick={p.onToggleAi} disabled={p.aiBusy} className={cn(toolBtn, "text-[24px] leading-none disabled:opacity-50", p.aiActive && "ring-2 ring-[#0084FF]/45 shadow-[0_0_12px_rgba(0,132,255,.38)]")}>🤖</button>
+        <button type="button" aria-label={p.aiActive ? "Turn off SHIWA AI Friend" : "Turn on SHIWA AI Friend"} aria-pressed={p.aiActive} title={p.aiActive ? "رفیق هوشمند فعاله" : "رفیق هوشمند"} onClick={p.onToggleAi} disabled={p.aiBusy} className={cn(toolBtn, "disabled:opacity-50", p.aiActive && "ring-2 ring-[#0084FF]/45 shadow-[0_0_12px_rgba(0,132,255,.38)]")}>
+          <img src="/ai-agent-icon.svg" alt="" aria-hidden="true" className="h-6 w-6 object-contain" />
+        </button>
         {timerLabel && p.timerSeconds > 0 && <span className="text-xs text-muted-foreground">Timer · {timerLabel}</span>}
 
         <button type="button" aria-label={p.relayOn ? "Turn off secure VPN relay" : "Turn on secure VPN relay"} aria-pressed={!!p.relayOn} title={p.autoRelay ? "VPN relay on automatically" : p.relayOn ? "VPN relay on" : "VPN relay off"} onClick={p.onRelayToggle} onMouseDown={(event) => event.preventDefault()} className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-full border-0 bg-[#0084FF] text-[10px] font-black tracking-[.04em] text-black transition active:scale-90", p.relayOn ? "ring-2 ring-[#0084FF]/35" : "")}>VPN</button>
