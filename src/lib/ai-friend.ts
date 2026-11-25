@@ -6,7 +6,7 @@ export const AI_MODE_ON_PREFIX = "shiwa-ai-mode-on-";
 export const AI_MODE_OFF_PREFIX = "shiwa-ai-mode-off-";
 export const AI_MESSAGE_PREFIX = "shiwa-ai-";
 export const AI_GREETING = "جانم رفقای من، در خدمتم!";
-export const AI_NAME = "هوش مصنوعی SHIWA";
+export const AI_NAME = "𝔸𝕘𝕖𝕟𝕥";
 
 export function aiModeFromStoredMessage(
   clientId: string | null | undefined,
@@ -29,8 +29,15 @@ export function aiTapRequestId(messageId: string): string {
 /** Ask AI for forced replies, direct mentions, or unmistakable questions. */
 export function shouldAskAi(text: string, force = false): boolean {
   if (force) return true;
-  const normalized = text.trim().toLocaleLowerCase("fa-IR");
+  const normalized = text
+    .normalize("NFKC")
+    .replace(/[يى]/gu, "ی")
+    .replace(/ك/gu, "ک")
+    .replace(/[\u064B-\u065F\u0670]/gu, "")
+    .trim()
+    .toLocaleLowerCase("fa-IR");
   if (!normalized) return false;
+  if (/(?:^|[^\p{L}\p{N}_])(?:جوکر|جرکر|joker)(?=$|[^\p{L}\p{N}_])/iu.test(normalized)) return true;
   if (/(?:@ai\b|@bot\b|هوش\s*مصنوعی|رفیق\s*هوشمند|ربات)/iu.test(normalized)) return true;
   return /[؟?]/u.test(normalized) ||
     /(?:^|\s)(?:چی|چیه|چرا|چطور|چجوری|کجا|کی|کدوم|آیا|میشه|میتونی|می‌تونی|میتونید|می‌تونید)(?:\s|$)/u.test(normalized);

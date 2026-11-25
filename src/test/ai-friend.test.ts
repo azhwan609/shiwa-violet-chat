@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiModeFromStoredMessage, aiTapRequestId, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
+import { AI_NAME, aiModeFromStoredMessage, aiTapRequestId, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
 
 describe("SHIWA AI Friend", () => {
   it("responds to direct Persian mentions and questions", () => {
@@ -7,6 +7,17 @@ describe("SHIWA AI Friend", () => {
     expect(shouldAskAi("به نظرت چرا بارون میاد؟")).toBe(true);
     expect(shouldAskAi("@ai اینو توضیح بده")).toBe(true);
     expect(shouldAskAi("@bot اینو توضیح بده")).toBe(true);
+  });
+
+  it("responds immediately when the Joker nickname is mentioned as a standalone word", () => {
+    expect(shouldAskAi("سلام جوکر خوبی؟")).toBe(true);
+    expect(shouldAskAi("مگه نه جرکر حق با من نیست بنظرت")).toBe(true);
+    expect(shouldAskAi("Joker, are you there?")).toBe(true);
+    expect(shouldAskAi("مجوکر اومد")).toBe(false);
+  });
+
+  it("uses the requested stylized Agent display name", () => {
+    expect(AI_NAME).toBe("𝔸𝕘𝕖𝕟𝕥");
   });
 
   it("does not interrupt ordinary friend conversation", () => {

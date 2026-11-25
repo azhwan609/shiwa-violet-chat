@@ -2,6 +2,7 @@ import { memo, useRef, useState, type PointerEvent } from "react";
 import { AlertCircle, Check, CheckCheck, Clock3, FileText, Reply, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/lib/chat-state";
+import { AI_NAME } from "@/lib/ai-friend";
 import { AudioPlayer } from "./AudioPlayer";
 
 const SWIPE_TRIGGER = 56;
@@ -74,13 +75,16 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
         style={{ transform: `translateX(${dx}px)` }}
       >
         {fromAi && (
-          <span
-            aria-hidden="true"
-            className="absolute -left-2 -top-3 grid h-10 w-10 place-items-center rounded-full p-[2px] text-[23px] shadow-[0_0_16px_rgba(0,132,255,.42)]"
-            style={{ background: "linear-gradient(135deg, #0084FF, #6C38FF)" }}
-          >
-            <span className="grid h-full w-full place-items-center rounded-full bg-[#242428]">🤖</span>
-          </span>
+          <>
+            <span
+              aria-hidden="true"
+              className="absolute -left-2 -top-3 grid h-10 w-10 place-items-center rounded-full p-[2px] text-[23px] shadow-[0_0_16px_rgba(0,132,255,.42)]"
+              style={{ background: "linear-gradient(135deg, #0084FF, #6C38FF)" }}
+            >
+              <span className="grid h-full w-full place-items-center rounded-full bg-[#242428]">🤖</span>
+            </span>
+            <span dir="ltr" className="absolute left-9 top-1.5 text-[11px] font-semibold tracking-wide text-white/75">{AI_NAME}</span>
+          </>
         )}
         {message.replyTo && (
           <div
