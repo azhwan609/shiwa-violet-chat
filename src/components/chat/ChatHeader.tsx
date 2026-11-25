@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { Contact } from "./contact";
 import { BackIcon, GearIcon, PhoneIcon, VideoIcon } from "./icons";
@@ -13,6 +13,34 @@ type Props = {
 
 const iconBtn =
   "grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#0084FF] transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+function IranClock() {
+  const [time, setTime] = useState("");
+
+  useEffect(() => {
+    const formatter = new Intl.DateTimeFormat("fa-IR", {
+      timeZone: "Asia/Tehran",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    let timeout = 0;
+    const tick = () => {
+      setTime(formatter.format(new Date()));
+      timeout = window.setTimeout(tick, 1000 - (Date.now() % 1000));
+    };
+    tick();
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  return (
+    <div aria-label="ساعت زنده ایران" title="ساعت رسمی منطقه زمانی تهران" className="ms-2 flex shrink-0 flex-col items-center justify-center leading-none">
+      <span className="text-[10px] font-semibold tracking-[.08em] text-white/55">IRAN</span>
+      <span aria-live="off" className="mt-1 font-mono text-[11px] font-semibold tabular-nums text-cyan-300">{time || "--:--:--"}</span>
+    </div>
+  );
+}
 
 export const ChatHeader = memo(function ChatHeader({
   contact,
@@ -32,6 +60,7 @@ export const ChatHeader = memo(function ChatHeader({
           alt={contact.spokenName}
           className="ms-[7px] h-10 w-10 shrink-0 rounded-full object-cover"
         />
+        <IranClock />
         <div className="flex-1" />
         <div className="flex items-center gap-[6px]">
           <button type="button" aria-label="Voice call" onClick={onCall} className={iconBtn}>
