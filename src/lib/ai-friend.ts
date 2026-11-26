@@ -36,7 +36,7 @@ export function cleanAiReply(text: string): string {
   return protectedText
     .replace(/^(?:(?:𝔸𝕘𝕖𝕟𝕥|Agent|هوش\s*مصنوعی\s*SHIWA|رفیق\s*هوشمند|جوکر)\s*[:：]\s*)+/iu, "")
     .replace(/\s+([،.!؟?])/gu, "$1")
-    .replace(/([،!؟?])(?=\S)/gu, "$1 ")
+    .replace(/([،.!؟?])(?=\S)/gu, "$1 ")
     .replace(/SHIWAURLTOKEN(\d+)END/gu, (_token, index: string) => urls[Number(index)] ?? "")
     .trim();
 }
