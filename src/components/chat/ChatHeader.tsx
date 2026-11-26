@@ -27,11 +27,20 @@ export const ChatHeader = memo(function ChatHeader({
         <button type="button" aria-label="Back" onClick={onBack} className={cn(iconBtn, "w-9")}>
           <BackIcon size={27} className="rtl:-scale-x-100" />
         </button>
-        <img
-          src={contact.avatarUrl}
-          alt={contact.spokenName}
-          className="ms-[7px] h-10 w-10 shrink-0 rounded-full object-cover"
-        />
+        <div className="ms-[7px] flex items-center gap-2">
+          <img
+            src={contact.avatarUrl}
+            alt={contact.spokenName}
+            className="h-10 w-10 shrink-0 rounded-full object-cover"
+          />
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white">
+            <img
+              src="/icons/shiwa-header-logo.png"
+              alt="SHIWA"
+              className="h-5 w-5 object-contain"
+            />
+          </span>
+        </div>
         <div className="flex-1" />
         <div className="flex items-center gap-[6px]">
           <button type="button" aria-label="Voice call" onClick={onCall} className={iconBtn}>
