@@ -1,7 +1,5 @@
 /* Reference styling for the three chat action buttons only. */
-button.voice-action svg,
-button.vpn-action svg,
-button.send-action .plane { shape-rendering: geometricPrecision; }
+button.send-action .plane { object-fit: contain; }
 
 button.voice-action {
   width: 33px;
@@ -16,11 +14,9 @@ button.voice-action {
   opacity: .93;
   transition: opacity .2s ease;
 }
-button.voice-action svg { width: 33px; height: 38px; display: block; }
-button.voice-action svg rect[fill="#0084FF"] { transition: fill .35s ease; }
-button.voice-action svg rect[fill="#ffffff"] { transition: fill .35s ease; }
-button.voice-action.on svg rect[fill="#ffffff"] { fill: #3FB8B0; }
-button.voice-action.on svg rect[fill="#0084FF"] { fill: #ffffff; }
+button.voice-action img { width: 28px; height: 28px; display: block; transition: filter .35s ease; }
+button.voice-action.on { border-radius: 12px; background: #3FB8B0; }
+button.voice-action.on img { filter: brightness(0) invert(1); }
 
 button.vpn-action {
   width: 33px;
@@ -35,10 +31,9 @@ button.vpn-action {
   opacity: .93;
   transition: opacity .2s ease;
 }
-button.vpn-action svg { width: 33px; height: 38px; display: block; transition: transform .2s ease; }
-button.vpn-action svg path + path { transition: fill .35s ease; }
-button.vpn-action:active svg { transform: scale(.92); }
-button.vpn-action.on svg path + path { fill: #3FB8B0; }
+button.vpn-action img { width: 28px; height: 28px; display: block; transition: transform .2s ease; }
+button.vpn-action:active img { transform: scale(.92); }
+button.vpn-action.on { border-radius: 12px; background: #3FB8B0; }
 
 button.send-action {
   width: 96px;
