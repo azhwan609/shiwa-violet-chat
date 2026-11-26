@@ -157,10 +157,11 @@ type SpeechRecognitionLike = {
         resultIndex: number;
       }) => void)
     | null;
-  onerror: ((event: { error: string }) => void) | null;
+  onerror: ((event: { error: string; message?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 };
 
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
@@ -278,6 +279,8 @@ export function ChatScreen() {
   const [voiceText, setVoiceText] = useState("");
   const [dictationTick, setDictationTick] = useState(0);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const recognitionStartingRef = useRef(false);
+  const voiceErrorShownRef = useRef(false);
   const voiceEnabledRef = useRef(false);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Finalized dictation text since voice typing was switched on (survives auto-restarts). */
@@ -1226,8 +1229,17 @@ export function ChatScreen() {
 
   const stopVoiceTyping = useCallback(() => {
     voiceEnabledRef.current = false;
+    recognitionStartingRef.current = false;
     if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
-    recognitionRef.current?.stop();
+    restartTimerRef.current = null;
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    try {
+      recognition?.abort?.();
+      recognition?.stop();
+    } catch {
+      // The browser may already have ended the session.
+    }
     committedSpeechRef.current = "";
     setIsVoiceTyping(false);
     setVoiceText("");
@@ -1256,10 +1268,14 @@ export function ChatScreen() {
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
       voiceEnabledRef.current = true;
+      voiceErrorShownRef.current = false;
       committedSpeechRef.current = "";
       setVoiceText("");
       setDictationTick((tick) => tick + 1);
-      recognition.onstart = () => setIsVoiceTyping(true);
+      recognition.onstart = () => {
+        recognitionStartingRef.current = false;
+        setIsVoiceTyping(true);
+      };
       recognition.onresult = (event) => {
         // Only look at results that changed; merge finals so replays never duplicate words.
         let interimText = "";
@@ -1280,25 +1296,52 @@ export function ChatScreen() {
         setDictationTick((tick) => tick + 1);
       };
       recognition.onerror = (event) => {
-        if (event.error !== "no-speech" && event.error !== "aborted")
-          toast.error(`Speech recognition error: ${event.error}`);
+        recognitionStartingRef.current = false;
+        if (event.error === "no-speech" || event.error === "aborted") return;
+
+        const fatal = ["not-allowed", "service-not-allowed", "audio-capture", "network"].includes(
+          event.error,
+        );
+        if (!fatal) return;
+
+        voiceEnabledRef.current = false;
+        if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+        restartTimerRef.current = null;
+        setIsVoiceTyping(false);
+        if (!voiceErrorShownRef.current) {
+          voiceErrorShownRef.current = true;
+          const message =
+            event.error === "not-allowed" || event.error === "service-not-allowed"
+              ? "اجازهٔ میکروفون برای تایپ صوتی فعال نیست."
+              : event.error === "audio-capture"
+                ? "میکروفون در دسترس نیست."
+                : "اتصال تشخیص گفتار برقرار نشد؛ دوباره تلاش کنید.";
+          toast.error(message);
+        }
       };
       recognition.onend = () => {
-        if (!voiceEnabledRef.current) return;
+        recognitionStartingRef.current = false;
+        if (!voiceEnabledRef.current || recognitionRef.current !== recognition) return;
+        if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
         restartTimerRef.current = setTimeout(() => {
+          restartTimerRef.current = null;
+          if (!voiceEnabledRef.current || recognitionRef.current !== recognition || recognitionStartingRef.current) return;
+          recognitionStartingRef.current = true;
           try {
             recognition.start();
           } catch {
-            // Some browsers dispatch duplicate end events; the next end/start cycle retries.
+            recognitionStartingRef.current = false;
           }
-        }, 120);
+        }, 250);
       };
       recognitionRef.current = recognition;
+      recognitionStartingRef.current = true;
       recognition.start();
       setIsVoiceTyping(true);
-      showControlCheck();
     } catch {
       voiceEnabledRef.current = false;
+      recognitionStartingRef.current = false;
+      recognitionRef.current = null;
       setIsVoiceTyping(false);
       toast.error("Microphone access was not granted.");
     }
