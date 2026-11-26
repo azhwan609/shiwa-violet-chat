@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/lib/chat-state";
 import { AI_NAME } from "@/lib/ai-friend";
 import { AudioPlayer } from "./AudioPlayer";
+import { MessageText } from "./MessageText";
 
 const SWIPE_TRIGGER = 56;
 const SWIPE_MAX = 80;
@@ -183,7 +184,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
             )}
             style={fromAi ? { fontFamily: '"Vazirmatn", sans-serif' } : undefined}
           >
-            {message.text}
+            <MessageText text={message.text} />
           </p>
         )}
 

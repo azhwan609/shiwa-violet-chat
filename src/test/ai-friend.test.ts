@@ -2,17 +2,20 @@ import { describe, expect, it } from "vitest";
 import { AI_GREETING, AI_NAME, aiModeFromStoredMessage, aiTapRequestId, cleanAiReply, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
 
 describe("SHIWA AI Friend", () => {
-  it("responds to direct Persian mentions and questions", () => {
+  it("responds to direct AI mentions without treating every question as a trigger", () => {
     expect(shouldAskAi("هوش مصنوعی SHIWA، یه جوک بگو")).toBe(true);
-    expect(shouldAskAi("به نظرت چرا بارون میاد؟")).toBe(true);
     expect(shouldAskAi("@ai اینو توضیح بده")).toBe(true);
     expect(shouldAskAi("@bot اینو توضیح بده")).toBe(true);
+    expect(shouldAskAi("به نظرت چرا بارون میاد؟")).toBe(false);
+    expect(shouldAskAi("کجا میریم امشب؟")).toBe(false);
   });
 
   it("responds immediately when the Joker nickname is mentioned as a standalone word", () => {
     expect(shouldAskAi("سلام جوکر خوبی؟")).toBe(true);
     expect(shouldAskAi("مگه نه جرکر حق با من نیست بنظرت")).toBe(true);
     expect(shouldAskAi("Joker, are you there?")).toBe(true);
+    expect(shouldAskAi("Agent یه نگاه بنداز")).toBe(true);
+    expect(shouldAskAi("ایجنت حواست هست؟")).toBe(true);
     expect(shouldAskAi("مجوکر اومد")).toBe(false);
   });
 
@@ -28,6 +31,7 @@ describe("SHIWA AI Friend", () => {
     expect(cleanAiReply("Agent: قربون شماها.حرف زدن باهاتون خوبه")).toBe("قربون شماها. حرف زدن باهاتون خوبه");
     expect(cleanAiReply("𝔸𝕘𝕖𝕟𝕥: سلام رفیق ، خوبی؟")).toBe("سلام رفیق، خوبی؟");
     expect(cleanAiReply("جانم رفقای من، در خدمتم!")).toBe("جانم رفقای من، در خدمتم!");
+    expect(cleanAiReply("لینک: https://deviceframes.com/\nبعدی: https://playmockup.com/frames")).toBe("لینک: https://deviceframes.com/\nبعدی: https://playmockup.com/frames");
   });
 
   it("does not interrupt ordinary friend conversation", () => {

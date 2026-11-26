@@ -36,3 +36,4 @@ use the editor.
 - Chat UI lives in `src/components/chat/`; pure message/outbox/self-destruct rules live in `src/lib/chat-state.ts`, HTTP relay/media helpers live in `src/lib/shiwa.functions.ts`, and relay endpoints live in `src/routes/api/shiwa/`.
 - The composer owns its own draft state and all transcript callbacks are stable — typing must never re-render the message list.
 - Authenticated rooms persist messages through Supabase; local-only rooms are not durable and their text cache is device-local. The app HTTP relay is a same-origin fallback, not an OS-level VPN tunnel; preserve room-membership validation and never expose the service-role key to browser code.
+- Joker provider and web-research helpers live in `src/lib/ai-core/`; keep credentials server-side and final research URLs limited to verified search results.

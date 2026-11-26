@@ -312,6 +312,8 @@ export function ChatScreen() {
   const [aiTyping, setAiTyping] = useState(false);
   const [aiToggleBusy, setAiToggleBusy] = useState(false);
   const aiTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const aiPendingRef = useRef(0);
+  const aiControllersRef = useRef(new Map<string, AbortController>());
   const [relayMode, setRelayMode] = useState(false);
   /** True when the room's Realtime WebSocket is blocked or failed; triggers automatic relay. */
   const [realtimeDown, setRealtimeDown] = useState(false);
@@ -980,6 +982,9 @@ export function ChatScreen() {
     }
     lastRoomIdRef.current = nextRoomId;
     setAiActive(false);
+    aiControllersRef.current.forEach((controller) => controller.abort());
+    aiControllersRef.current.clear();
+    aiPendingRef.current = 0;
     setAiTyping(false);
     if (aiTypingTimeoutRef.current) clearTimeout(aiTypingTimeoutRef.current);
   }, [room?.id]);
@@ -1323,8 +1328,11 @@ export function ChatScreen() {
 
   const askAiFriend = useCallback(
     (text: string, requestId: string, force = false, replyContext?: string) => {
-      if (!aiActive || !room || !shouldAskAi(text, force)) return;
+      if (!aiActive || !room || !shouldAskAi(text, force) || aiControllersRef.current.has(requestId)) return;
       const senderId = deviceIdRef.current ?? "shiwa-device";
+      const controller = new AbortController();
+      aiControllersRef.current.set(requestId, controller);
+      aiPendingRef.current += 1;
       setAiTyping(true);
       void sendRoomBroadcast("ai-typing", { senderId, typing: true }, 0);
       void (async () => {
@@ -1339,12 +1347,12 @@ export function ChatScreen() {
             ...(replyContext ? { replyContext } : {}),
           };
           const result = room.relay
-            ? await requestDeviceAi<{ message: { id: string; text: string; createdAt: number } }>(payload)
+            ? await requestDeviceAi<{ message: { id: string; text: string; createdAt: number } }>(payload, controller.signal)
             : await (async () => {
                 const { data: auth } = await supabase.auth.getSession();
                 const token = auth.session?.access_token;
                 if (!token) throw new Error("Sign in again to use AI Friend in this room.");
-                return requestShiwaAi<{ message: { id: string; text: string; createdAt: number } }>(payload, token);
+                return requestShiwaAi<{ message: { id: string; text: string; createdAt: number } }>(payload, token, controller.signal);
               })();
           if (roomRef.current?.id !== room.id) return;
           dispatch({
@@ -1359,10 +1367,13 @@ export function ChatScreen() {
             },
           });
         } catch (error) {
+          if (controller.signal.aborted) return;
           toast.error(error instanceof Error ? error.message : "AI Friend could not respond right now.");
         } finally {
-          setAiTyping(false);
-          if (roomRef.current?.id === room.id) {
+          aiControllersRef.current.delete(requestId);
+          aiPendingRef.current = Math.max(0, aiPendingRef.current - 1);
+          setAiTyping(aiPendingRef.current > 0);
+          if (roomRef.current?.id === room.id && aiPendingRef.current === 0) {
             void sendRoomBroadcast("ai-typing", { senderId, typing: false }, 0);
           }
         }
@@ -1772,6 +1783,12 @@ export function ChatScreen() {
           })();
       if (roomRef.current?.id !== room.id) return;
       setAiActive(result.active);
+      if (!result.active) {
+        aiControllersRef.current.forEach((controller) => controller.abort());
+        aiControllersRef.current.clear();
+        aiPendingRef.current = 0;
+        setAiTyping(false);
+      }
       dispatch({
         type: "enqueue",
         message: {
