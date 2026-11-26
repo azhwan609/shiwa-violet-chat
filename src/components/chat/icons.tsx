@@ -40,6 +40,29 @@ export const GearIcon = ({ size, ...p }: P) => (
   </svg>
 );
 
+export const LiveClockIcon = ({
+  size = 32,
+  className,
+  style,
+}: Pick<P, "size" | "className" | "style">) => (
+  <span
+    role="img"
+    aria-label="Live clock"
+    className={`relative inline-block shrink-0 ${className ?? ""}`.trim()}
+    style={{ width: size, height: size, ...style }}
+  >
+    <img
+      src="/icons/clock.png"
+      alt=""
+      aria-hidden="true"
+      className="absolute inset-0 h-full w-full object-contain"
+    />
+    <span aria-hidden="true" className="live-clock-hand live-clock-hour" />
+    <span aria-hidden="true" className="live-clock-hand live-clock-second" />
+    <span aria-hidden="true" className="live-clock-pin" />
+  </span>
+);
+
 export const SmileyIcon = ({ size, ...p }: P) => (
   <svg {...base(size, p)}>
     <circle cx="12" cy="12" r="11" />

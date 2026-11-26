@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { cn } from "@/lib/utils";
 import type { Contact } from "./contact";
-import { BackIcon, GearIcon, PhoneIcon, VideoIcon } from "./icons";
+import { BackIcon, GearIcon, LiveClockIcon, PhoneIcon, VideoIcon } from "./icons";
 
 type Props = {
   contact: Contact;
@@ -33,13 +33,7 @@ export const ChatHeader = memo(function ChatHeader({
             alt={contact.spokenName}
             className="h-10 w-10 shrink-0 rounded-full object-cover"
           />
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white">
-            <img
-              src="/icons/shiwa-header-logo.png"
-              alt="SHIWA"
-              className="h-5 w-5 object-contain"
-            />
-          </span>
+          <LiveClockIcon size={32} />
         </div>
         <div className="flex-1" />
         <div className="flex items-center gap-[6px]">
