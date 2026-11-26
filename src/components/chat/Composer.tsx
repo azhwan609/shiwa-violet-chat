@@ -243,6 +243,7 @@ export const Composer = memo(function Composer(p: Props) {
           </button>
           <button ref={sendButton} type="button" aria-label="Send message" title="Send message" onClick={launchSend} onMouseDown={(event) => event.preventDefault()} onAnimationEnd={onSendAnimationEnd} disabled={!text.trim()} className={cn("send-action", sendLaunching && "launch")}>
             <img className="plane" src="/icons/control-send.png" alt="" aria-hidden="true" />
+            <img className="send-shadow" src="/icons/send-shadow.png" alt="" aria-hidden="true" />
             <span className="label">Send</span>
           </button>
         </div>

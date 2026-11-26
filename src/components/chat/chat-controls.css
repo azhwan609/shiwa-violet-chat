@@ -73,6 +73,19 @@ button.send-action .plane {
   pointer-events: none;
   transition: transform .4s ease, opacity .4s ease;
 }
+button.send-action .send-shadow {
+  position: absolute;
+  left: 50%;
+  top: 54%;
+  z-index: 0;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  opacity: .2;
+  transform: translate(-50%, -50%);
+  filter: blur(.2px);
+  pointer-events: none;
+}
 @keyframes sendFly {
   0% { transform: translate(-50%, -50%) rotate(-12deg) scale(1); opacity: .18; }
   30% { transform: translate(-30%, -170%) rotate(-12deg) scale(1.3); opacity: 0; }
