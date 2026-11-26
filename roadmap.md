@@ -11,3 +11,9 @@
 - [ ] Voice typing: stop repeated words, better accuracy
 - [ ] Chat bubbles styled like the uploaded cream/green 3D reference
 - [ ] More bold Persian fonts in Settings
+
+## Nov 26 — Joker agent upgrade
+- [ ] Trigger Joker reliably on direct names, AI replies and double-tap without interrupting ordinary two-person chat
+- [ ] Add real web research with at most five selected, clickable links per answer
+- [ ] Improve contextual Persian answers and prevent irrelevant/repeated replies
+- [ ] Add focused regression tests and verify the existing suite and live chat flow
