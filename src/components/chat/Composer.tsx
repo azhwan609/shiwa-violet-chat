@@ -35,7 +35,7 @@ type Props = {
 };
 
 const toolBtn =
-  "grid h-7 w-7 shrink-0 place-items-center rounded-full text-[#0084FF] transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#0084FF] transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Owns its own draft state so typing never re-renders the transcript. */
 export const Composer = memo(function Composer(p: Props) {
@@ -228,9 +228,9 @@ export const Composer = memo(function Composer(p: Props) {
             {SELF_DESTRUCT_OPTIONS.map((o) => <button key={o.seconds} type="button" onClick={() => { p.onTimerChange(o.seconds); setPlusOpen(false); toast(o.seconds ? `New messages self-destruct after ${o.label}` : "Self-destruct timer off"); }} className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-start text-[15px] hover:bg-accent">{o.label}{p.timerSeconds === o.seconds && <Check size={16} className="text-primary" />}</button>)}
           </PopoverContent>
         </Popover>
-        <button type="button" aria-label="Camera" onClick={() => cameraInput.current?.click()} className={toolBtn}><img src="/icons/control-camera.png" alt="" aria-hidden="true" className="h-[26px] w-[26px] object-contain" /></button>
-        <button type="button" aria-label="Gallery" onClick={() => galleryInput.current?.click()} className={toolBtn}><GalleryIcon size={26} /></button>
-        <button type="button" aria-label={p.aiActive ? "Turn off SHIWA AI Friend" : "Turn on SHIWA AI Friend"} aria-pressed={p.aiActive} title={p.aiActive ? "رفیق هوشمند فعاله" : "رفیق هوشمند"} onClick={p.onToggleAi} disabled={p.aiBusy} className={cn("me-2 grid h-[38px] w-[33px] shrink-0 place-items-center rounded-[12px] text-[24px] leading-none transition-all active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", p.aiActive && "bg-[#3FB8B0] shadow-[0_0_10px_rgba(63,184,176,.45)]")}>
+        <button type="button" aria-label="Camera" onClick={() => cameraInput.current?.click()} className={toolBtn}><img src="/icons/control-camera.png" alt="" aria-hidden="true" className="h-7 w-7 object-contain" /></button>
+        <button type="button" aria-label="Gallery" onClick={() => galleryInput.current?.click()} className={toolBtn}><GalleryIcon size={28} /></button>
+        <button type="button" aria-label={p.aiActive ? "Turn off SHIWA AI Friend" : "Turn on SHIWA AI Friend"} aria-pressed={p.aiActive} title={p.aiActive ? "رفیق هوشمند فعاله" : "رفیق هوشمند"} onClick={p.onToggleAi} disabled={p.aiBusy} className={cn("ai-action me-2 grid h-[38px] w-[36px] shrink-0 place-items-center rounded-[12px] text-[24px] leading-none transition-all active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", p.aiActive && "on")}>
           <img src="/icons/control-ai.png" alt="" aria-hidden="true" className="h-7 w-7 object-contain" />
         </button>
         {timerLabel && p.timerSeconds > 0 && <span className="text-xs text-muted-foreground">Timer · {timerLabel}</span>}

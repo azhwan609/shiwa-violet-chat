@@ -2,10 +2,10 @@
 button.send-action .plane { object-fit: contain; }
 
 button.voice-action {
-  width: 33px;
+  width: 36px;
   height: 38px;
-  flex: 0 0 33px;
-  margin: 0 8px 0 0;
+  flex: 0 0 36px;
+  margin: 0 5px 0 0;
   border: none;
   padding: 0;
   background: none;
@@ -14,14 +14,13 @@ button.voice-action {
   opacity: .93;
   transition: opacity .2s ease;
 }
-button.voice-action img { width: 28px; height: 28px; display: block; transition: filter .35s ease; }
-button.voice-action.on { border-radius: 12px; background: #3FB8B0; }
-button.voice-action.on img { filter: brightness(0) invert(1); }
-
+button.voice-action img { width: 30px; height: 30px; display: block; transition: filter .35s ease; }
+button.voice-action.on { border-radius: 12px; background: rgba(0,132,255,.24); box-shadow: 0 0 14px rgba(0,132,255,.55), inset 0 0 8px rgba(255,255,255,.25); }
+button.voice-action.on img { filter: brightness(1.35) drop-shadow(0 0 5px rgba(0,132,255,.75)); }
 button.vpn-action {
-  width: 33px;
+  width: 36px;
   height: 38px;
-  flex: 0 0 33px;
+  flex: 0 0 36px;
   margin: 0;
   border: none;
   padding: 0;
@@ -31,9 +30,11 @@ button.vpn-action {
   opacity: .93;
   transition: opacity .2s ease;
 }
-button.vpn-action img { width: 28px; height: 28px; display: block; transition: transform .2s ease; }
+button.vpn-action img { width: 30px; height: 30px; display: block; transition: transform .2s ease; }
 button.vpn-action:active img { transform: scale(.92); }
-button.vpn-action.on { border-radius: 12px; background: #3FB8B0; }
+button.vpn-action.on { border-radius: 12px; background: rgba(0,132,255,.24); box-shadow: 0 0 14px rgba(0,132,255,.55), inset 0 0 8px rgba(255,255,255,.25); }
+button.ai-action.on { background: rgba(0,132,255,.24); box-shadow: 0 0 14px rgba(0,132,255,.55), inset 0 0 8px rgba(255,255,255,.25); }
+button.ai-action.on img { filter: brightness(1.25) drop-shadow(0 0 5px rgba(0,132,255,.75)); }
 
 button.send-action {
   width: 96px;

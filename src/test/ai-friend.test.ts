@@ -14,9 +14,11 @@ describe("SHIWA AI Friend", () => {
     expect(shouldAskAi("سلام جوکر خوبی؟")).toBe(true);
     expect(shouldAskAi("مگه نه جرکر حق با من نیست بنظرت")).toBe(true);
     expect(shouldAskAi("Joker, are you there?")).toBe(true);
+    expect(shouldAskAi("joker لطفاً این را بررسی کن")).toBe(true);
     expect(shouldAskAi("Agent یه نگاه بنداز")).toBe(true);
     expect(shouldAskAi("ایجنت حواست هست؟")).toBe(true);
     expect(shouldAskAi("مجوکر اومد")).toBe(false);
+    expect(shouldAskAi("این پیام برای جوکر نیستم")).toBe(true);
   });
 
   it("uses the requested stylized Agent display name", () => {
@@ -61,5 +63,6 @@ describe("SHIWA AI Friend", () => {
     expect(id).toMatch(/^[A-Za-z0-9-]+$/);
     expect(id.length).toBeLessThanOrEqual(80);
     expect(aiTapRequestId("same-message")).toBe(aiTapRequestId("same-message"));
+    expect(aiTapRequestId("message-a")).not.toBe(aiTapRequestId("message-b"));
   });
 });

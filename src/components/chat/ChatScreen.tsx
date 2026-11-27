@@ -26,7 +26,7 @@ import {
 import { mergeTranscript } from "@/lib/dictation";
 import { aiModeFromStoredMessage, aiTapRequestId, isAiMessageId, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
 import { RealtimeReadinessGate } from "@/lib/realtime-readiness";
-import { CallOverlay, type CallKind } from "./CallOverlay";
+import { CallOverlay, type CallKind, type CallPhase } from "./CallOverlay";
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
@@ -112,6 +112,20 @@ function displayInviteCode(code: string) {
 /** `relay` rooms pair two devices through the app's own HTTPS relay (no account needed). */
 type Room = { id: string; user_a: string; user_b: string; relay?: boolean };
 type PartnerConnection = { roomId: string; backendRoom: boolean; relay?: boolean };
+type CallSession = {
+  id: string;
+  kind: CallKind;
+  phase: CallPhase;
+  startedAt?: number;
+  callerName?: string;
+};
+type CallSignal = {
+  callId?: string;
+  callerId?: string;
+  callerName?: string;
+  kind?: CallKind;
+  senderId?: string;
+};
 const SUPABASE_MEDIA_ORIGIN = (() => {
   try {
     return new URL(import.meta.env["VITE_SUPABASE_URL"] as string).origin;
@@ -290,7 +304,9 @@ export function ChatScreen() {
   const [replyTo, setReplyTo] = useState<ReplyRef | null>(null);
   const [timer, setTimer] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [call, setCall] = useState<CallKind | null>(null);
+  const [call, setCall] = useState<CallSession | null>(null);
+  const callRef = useRef<CallSession | null>(null);
+  callRef.current = call;
   const { settings, update, style } = useChatSettings();
 
   const messagesRef = useRef(messages);
@@ -317,6 +333,9 @@ export function ChatScreen() {
   const aiTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiPendingRef = useRef(0);
   const aiControllersRef = useRef(new Map<string, AbortController>());
+  const askAiFriendRef = useRef<
+    ((text: string, requestId: string, force?: boolean, replyContext?: string) => void) | null
+  >(null);
   const [relayMode, setRelayMode] = useState(false);
   /** True when the room's Realtime WebSocket is blocked or failed; triggers automatic relay. */
   const [realtimeDown, setRealtimeDown] = useState(false);
@@ -678,6 +697,49 @@ export function ChatScreen() {
             });
         }
         void acknowledgeSeen(incoming.id);
+        if (
+          incoming.kind === "text" &&
+          typeof incoming.text === "string" &&
+          aiActive &&
+          shouldAskAi(incoming.text)
+        ) {
+          askAiFriendRef.current?.(incoming.text, incoming.id, false);
+        }
+      })
+      .on("broadcast", { event: "call:invite" }, ({ payload }) => {
+        const invite = payload as CallSignal;
+        if (
+          invite.senderId === ownDeviceId ||
+          typeof invite.callId !== "string" ||
+          typeof invite.callerId !== "string" ||
+          (invite.kind !== "voice" && invite.kind !== "video")
+        )
+          return;
+        setCall((current) =>
+          current
+            ? current
+            : {
+                id: invite.callId!,
+                kind: invite.kind!,
+                phase: "incoming",
+                ...(invite.callerName ? { callerName: invite.callerName } : {}),
+              },
+        );
+      })
+      .on("broadcast", { event: "call:accepted" }, ({ payload }) => {
+        const signal = payload as CallSignal;
+        if (signal.senderId === ownDeviceId || typeof signal.callId !== "string") return;
+        setCall((current) => {
+          if (!current || current.id !== signal.callId) return current;
+          return { ...current, phase: "active", startedAt: Date.now() };
+        });
+      })
+      .on("broadcast", { event: "call:ended" }, ({ payload }) => {
+        const signal = payload as CallSignal;
+        if (signal.senderId === ownDeviceId) return;
+        setCall((current) =>
+          !signal.callId || current?.id === signal.callId ? null : current,
+        );
       })
       .on("broadcast", { event: "media_ready" }, async ({ payload }) => {
         const ready = payload as {
@@ -776,7 +838,7 @@ export function ChatScreen() {
       if (roomChannelRef.current === channel) roomChannelRef.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [acknowledgeSeen, room, userId]);
+  }, [acknowledgeSeen, aiActive, room, userId]);
 
   const handleTypingDraft = useCallback(
     (draft: string) => {
@@ -1380,8 +1442,6 @@ export function ChatScreen() {
       void sendRoomBroadcast("ai-typing", { senderId, typing: true }, 0);
       void (async () => {
         try {
-          // Give the send operation a moment to reach durable history before reading context.
-          await new Promise((resolve) => setTimeout(resolve, 450));
           const payload = {
             action: "reply",
             roomId: room.id,
@@ -1424,6 +1484,7 @@ export function ChatScreen() {
     },
     [aiActive, room, sendRoomBroadcast],
   );
+  askAiFriendRef.current = askAiFriend;
 
   const onSendText = useCallback(
     (text: string) => {
@@ -1790,12 +1851,81 @@ export function ChatScreen() {
     if (room) setStage("invite");
     else toast("No connected conversation yet.");
   }, [room]);
-  const onCall = useCallback(() => setCall("voice"), []);
+  const sendCallSignal = useCallback(async (event: string, payload: CallSignal) => {
+    const channel = roomChannelRef.current;
+    if (!channel) return false;
+    try {
+      return (await channel.send({ type: "broadcast", event, payload })) === "ok";
+    } catch {
+      return false;
+    }
+  }, []);
+  const onCall = useCallback(() => {
+    if (!room || !roomChannelRef.current) {
+      toast.error("Connect to a chat room before starting a call.");
+      return;
+    }
+    const callId = `call-${newId()}`;
+    setCall({ id: callId, kind: "voice", phase: "outgoing" });
+    void sendCallSignal("call:invite", {
+      callId,
+      callerId: deviceIdRef.current ?? "shiwa-device",
+      callerName: "SHIWA",
+      kind: "voice",
+      senderId: deviceIdRef.current ?? "shiwa-device",
+    });
+  }, [room, sendCallSignal]);
   const finishIntro = useCallback(() => {
     introFinishedRef.current = true;
     setStage(roomRef.current ? "chat" : "invite");
   }, []);
-  const onVideo = useCallback(() => setCall("video"), []);
+  const onVideo = useCallback(() => {
+    if (!room || !roomChannelRef.current) {
+      toast.error("Connect to a chat room before starting a call.");
+      return;
+    }
+    const callId = `call-${newId()}`;
+    setCall({ id: callId, kind: "video", phase: "outgoing" });
+    void sendCallSignal("call:invite", {
+      callId,
+      callerId: deviceIdRef.current ?? "shiwa-device",
+      callerName: "SHIWA",
+      kind: "video",
+      senderId: deviceIdRef.current ?? "shiwa-device",
+    });
+  }, [room, sendCallSignal]);
+  const acceptCall = useCallback(() => {
+    const current = callRef.current;
+    if (!current || current.phase !== "incoming") return;
+    const startedAt = Date.now();
+    setCall({ ...current, phase: "active", startedAt });
+    void sendCallSignal("call:accepted", {
+      callId: current.id,
+      kind: current.kind,
+      senderId: deviceIdRef.current ?? "shiwa-device",
+    });
+  }, [sendCallSignal]);
+  const declineCall = useCallback(() => {
+    const current = callRef.current;
+    if (!current) return;
+    void sendCallSignal("call:ended", {
+      callId: current.id,
+      kind: current.kind,
+      senderId: deviceIdRef.current ?? "shiwa-device",
+    });
+    setCall(null);
+  }, [sendCallSignal]);
+  const endCall = useCallback(() => {
+    const current = callRef.current;
+    if (current) {
+      void sendCallSignal("call:ended", {
+        callId: current.id,
+        kind: current.kind,
+        senderId: deviceIdRef.current ?? "shiwa-device",
+      });
+    }
+    setCall(null);
+  }, [sendCallSignal]);
   const onSettings = useCallback(() => setSettingsOpen(true), []);
   const onToggleAi = useCallback(async () => {
     if (!room) return;
@@ -1991,7 +2121,17 @@ export function ChatScreen() {
         settings={settings}
         onChange={update}
       />
-      {call && <CallOverlay contact={contact} kind={call} onEnd={() => setCall(null)} />}
+      {call && (
+        <CallOverlay
+          contact={contact}
+          kind={call.kind}
+          phase={call.phase}
+          {...(call.startedAt !== undefined ? { startedAt: call.startedAt } : {})}
+          onAccept={acceptCall}
+          onDecline={declineCall}
+          onEnd={endCall}
+        />
+      )}
     </div>
   );
 }

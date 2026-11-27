@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import { useEffect, useState, type SVGProps } from "react";
 
 /**
  * Filled icon set matching the SHIWA reference (Material-style glyphs).
@@ -40,28 +40,38 @@ export const GearIcon = ({ size, ...p }: P) => (
   </svg>
 );
 
-export const LiveClockIcon = ({
-  size = 32,
-  className,
-  style,
-}: Pick<P, "size" | "className" | "style">) => (
-  <span
-    role="img"
-    aria-label="Live clock"
-    className={`relative inline-block shrink-0 ${className ?? ""}`.trim()}
-    style={{ width: size, height: size, ...style }}
-  >
-    <img
-      src="/icons/clock.png"
-      alt=""
-      aria-hidden="true"
-      className="absolute inset-0 h-full w-full object-contain"
-    />
-    <span aria-hidden="true" className="live-clock-hand live-clock-hour" />
-    <span aria-hidden="true" className="live-clock-hand live-clock-second" />
-    <span aria-hidden="true" className="live-clock-pin" />
-  </span>
-);
+const iranTime = () =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tehran",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date());
+
+export function IranLiveClock() {
+  const [time, setTime] = useState("--:--:--");
+
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      setTime(iranTime());
+      timeout = setTimeout(tick, 1_000 - (Date.now() % 1_000) + 8);
+    };
+    tick();
+    return () => clearTimeout(timeout);
+  }, []);
+
+  return (
+    <time
+      dateTime={time === "--:--:--" ? undefined : time}
+      aria-label={`Iran time ${time}`}
+      className="whitespace-nowrap text-xs font-medium tracking-wider text-white/80 tabular-nums"
+    >
+      {time}
+    </time>
+  );
+}
 
 export const SmileyIcon = ({ size, ...p }: P) => (
   <svg {...base(size, p)}>

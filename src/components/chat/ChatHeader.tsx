@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { cn } from "@/lib/utils";
 import type { Contact } from "./contact";
-import { BackIcon, GearIcon, LiveClockIcon, PhoneIcon, VideoIcon } from "./icons";
+import { BackIcon, GearIcon, IranLiveClock, PhoneIcon, VideoIcon } from "./icons";
 
 type Props = {
   contact: Contact;
@@ -27,16 +27,18 @@ export const ChatHeader = memo(function ChatHeader({
         <button type="button" aria-label="Back" onClick={onBack} className={cn(iconBtn, "w-9")}>
           <BackIcon size={27} className="rtl:-scale-x-100" />
         </button>
-        <div className="ms-[7px] flex items-center gap-2">
+        <div className="ms-[7px] flex items-center">
           <img
             src={contact.avatarUrl}
             alt={contact.spokenName}
             className="h-10 w-10 shrink-0 rounded-full object-cover"
           />
-          <LiveClockIcon size={32} />
         </div>
         <div className="flex-1" />
         <div className="flex items-center gap-[6px]">
+          <div className="me-1 flex h-10 items-center px-1" dir="ltr">
+            <IranLiveClock />
+          </div>
           <button type="button" aria-label="Voice call" onClick={onCall} className={iconBtn}>
             <PhoneIcon size={26} />
           </button>
