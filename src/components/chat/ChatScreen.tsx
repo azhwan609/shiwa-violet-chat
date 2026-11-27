@@ -2047,12 +2047,12 @@ export function ChatScreen() {
           onSettings={onSettings}
         />
         {aiActive && (
-          <div role="status" aria-live="polite" className="flex h-7 shrink-0 items-center gap-1.5 px-4 text-[11px] font-semibold text-violet-300">
+          <div role="status" aria-live="polite" className="flex h-7 shrink-0 items-center gap-1.5 px-4 text-[10px] font-medium text-[#F5F1E8]">
             <span className="relative grid h-5 w-5 place-items-center rounded-full bg-[#8B5CF6]/15 text-[#C4B5FD]">
               <Bot size={14} />
               <span className="absolute -end-0.5 -top-0.5 h-2 w-2 animate-pulse rounded-full bg-emerald-400 ring-2 ring-black" />
             </span>
-            رفیق هوشمند فعاله
+            <span dir="ltr">agent فعال</span>
           </div>
         )}
         {partnerTyping && (

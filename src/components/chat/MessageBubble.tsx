@@ -179,7 +179,7 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
             dir="auto"
             className={cn(
               "whitespace-pre-wrap break-words",
-              fromAi ? "font-medium text-[18px] leading-[1.7]" : "text-[length:var(--chat-size)] leading-[1.45]",
+              fromAi ? "font-medium text-[17px] leading-[1.7]" : "text-[length:var(--chat-size)] leading-[1.45]",
               message.kind === "image" && "px-2 pt-1.5",
             )}
             style={fromAi ? { fontFamily: '"Vazirmatn", sans-serif' } : undefined}
