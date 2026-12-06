@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { Bot, Check } from "lucide-react";
+import { Bot, Check, ChevronLeft, Info, Menu, MessageCircle, MoreVertical, Phone, Settings, ShieldCheck, Trash2, UserRound, Video, VolumeX, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -304,6 +304,8 @@ export function ChatScreen() {
   const [replyTo, setReplyTo] = useState<ReplyRef | null>(null);
   const [timer, setTimer] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [call, setCall] = useState<CallSession | null>(null);
   const callRef = useRef<CallSession | null>(null);
   callRef.current = call;
@@ -2033,105 +2035,50 @@ export function ChatScreen() {
     );
   }
 
+  const relayLabel = relayActive ? (realtimeDown ? "Connecting" : "Connected") : "Direct";
   return (
-    <div
-      style={style}
-      className="relative flex h-dvh flex-col overflow-hidden bg-background font-sans text-foreground"
-    >
-      <div className="relative mx-auto flex h-full w-full max-w-[560px] flex-col">
-        <ChatHeader
-          contact={contact}
-          onBack={onBack}
-          onCall={onCall}
-          onVideo={onVideo}
-          onSettings={onSettings}
-        />
-        {aiActive && (
-          <div role="status" aria-live="polite" className="flex h-7 shrink-0 items-center gap-1.5 px-4 text-[10px] font-medium text-[#F5F1E8]">
-            <span className="relative grid h-5 w-5 place-items-center rounded-full bg-[#8B5CF6]/15 text-[#C4B5FD]">
-              <Bot size={14} />
-              <span className="absolute -end-0.5 -top-0.5 h-2 w-2 animate-pulse rounded-full bg-emerald-400 ring-2 ring-black" />
-            </span>
-            <span dir="ltr">agent فعال</span>
+    <div style={style} className="mainApp relative h-dvh overflow-hidden bg-black font-sans text-foreground">
+      <aside className="leftPanel" aria-label="SHIWA navigation">
+        <button type="button" className="chatButton active" onClick={() => setDrawerOpen(false)} aria-label="Open SHIWA chat">
+          <img src={contact.avatarUrl} alt="" />
+          <span className="chatButtonStatus" />
+          {messages.filter((m) => m.from === "them").length > 0 && <b>{Math.min(99, messages.filter((m) => m.from === "them").length)}</b>}
+        </button>
+        <div className="dock">
+          <button type="button" className="dockTile" onClick={onCall} aria-label="Voice call"><Phone size={20} /><span>Call</span></button>
+          <button type="button" className={`dockTile ${relayActive ? "isOn" : ""}`} onClick={onProxyToggle} aria-label={`Relay ${relayLabel}`}><ShieldCheck size={20} /><span>{relayLabel}</span></button>
+          <button type="button" className={`dockTile agentTile ${aiActive ? "isOn talking" : ""}`} onClick={onToggleAi} aria-label="Toggle AI assistant" disabled={aiToggleBusy}><Bot size={20} /><span>Agent</span></button>
+          <button type="button" className="dockTile" onClick={() => document.querySelector<HTMLTextAreaElement>("textarea[aria-label=Message]")?.focus()} aria-label="Focus chat"><MessageCircle size={20} /><span>Chat</span></button>
+          <button type="button" className="dockTile" onClick={() => setDrawerOpen(true)} aria-label="Open settings"><Settings size={20} /><span>Settings</span></button>
+        </div>
+      </aside>
+      <main className="rightPanel">
+        <div className="topBar">
+          <div className="topBarStart">
+            <button type="button" className="topBarIcon" aria-label="Toggle sidebar" onClick={() => document.body.classList.toggle("sidebar-collapsed")}><Menu size={20} /></button>
+            <ChatHeader contact={contact} onBack={onBack} onCall={onCall} onVideo={onVideo} onSettings={onSettings} />
+            <div className="topBarIdentity"><strong>{contact.name}</strong><span>{relayLabel} · {partnerConnected ? "online" : "ready"}</span></div>
           </div>
-        )}
-        {partnerTyping && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="flex h-7 shrink-0 items-center gap-2 px-4 text-[10px] font-semibold tracking-[.08em] text-violet-300"
-          >
-            <span className="flex gap-0.5" aria-hidden="true">
-              <span className="h-1 w-1 animate-bounce rounded-full bg-violet-300 [animation-delay:-.2s]" />
-              <span className="h-1 w-1 animate-bounce rounded-full bg-violet-300 [animation-delay:-.1s]" />
-              <span className="h-1 w-1 animate-bounce rounded-full bg-violet-300" />
-            </span>
-            SHIWA is typing...
+          <div className="topBarEnd">
+            <button type="button" className="topBarIcon" aria-label="More options" onClick={() => setMoreOpen((value) => !value)}><MoreVertical size={20} /></button>
+            {moreOpen && <div className="moreMenu"><button type="button" onClick={() => toast.info(`${contact.name} · ${relayLabel}`)}><Info size={16} />Info</button><button type="button" onClick={() => toast("Notifications muted") }><VolumeX size={16} />Mute</button><button type="button" onClick={() => { dispatch({ type: "clear" }); setMoreOpen(false); }}><Trash2 size={16} />Clear chat</button></div>}
           </div>
-        )}
-        {aiTyping && (
-          <div role="status" aria-label="AI Friend is typing" aria-live="polite" className="flex h-8 shrink-0 items-center gap-2 px-4 text-[#0084FF]">
-            <span aria-hidden="true" className="text-[18px]">🤖</span>
-            <span aria-hidden="true" className="flex gap-1">
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0084FF] [animation-delay:-.2s]" />
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0084FF] [animation-delay:-.1s]" />
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0084FF]" />
-            </span>
-          </div>
-        )}
-        <MessageList contact={contact} messages={messages} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
-        {isVoiceTyping && (
-          <div className="mx-4 mb-2 flex items-center justify-between rounded-2xl border border-[#6C38FF] bg-[#6C38FF]/15 p-3 backdrop-blur-md">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="h-2.5 w-2.5 shrink-0 animate-ping rounded-full bg-[#6C38FF]" />
-              <span className="truncate text-xs font-medium text-violet-200">
-                {voiceText || "Listening… speak naturally in Persian"}
-              </span>
-            </div>
-          </div>
-        )}
-        <Composer
-          replyTo={replyTo}
-          replyName={contact.name}
-          onCancelReply={onCancelReply}
-          timerSeconds={timer}
-          onTimerChange={setTimer}
-          enterToSend={settings.enterToSend}
-          aiActive={aiActive}
-          aiBusy={aiToggleBusy}
-          onToggleAi={onToggleAi}
-          onSendText={onSendText}
-          onSendImage={onSendImage}
-          onSendAudio={onSendAudio}
-          onSendFile={onSendFile}
-          onTyping={handleTypingDraft}
-          dictationText={voiceText}
-          dictationTick={dictationTick}
-          voiceTyping={isVoiceTyping}
-          onToggleVoiceTyping={toggleVoiceTyping}
-          onDictationConsumed={onDictationConsumed}
-          relayOn={relayActive}
-          autoRelay={relayActive && !relayMode}
-          onRelayToggle={onProxyToggle}
-        />
-      </div>
-      <SettingsDialog
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        settings={settings}
-        onChange={update}
-      />
-      {call && (
-        <CallOverlay
-          contact={contact}
-          kind={call.kind}
-          phase={call.phase}
-          {...(call.startedAt !== undefined ? { startedAt: call.startedAt } : {})}
-          onAccept={acceptCall}
-          onDecline={declineCall}
-          onEnd={endCall}
-        />
-      )}
+        </div>
+        <section className="convHistory">
+          <div className="contactHero"><img src={contact.avatarUrl} alt={contact.spokenName} /><strong>{contact.name}</strong><span>{relayLabel} connection</span></div>
+          {aiActive && <div role="status" className="presenceLine"><Bot size={14} /> agent فعال</div>}
+          {partnerTyping && <div role="status" className="chatBubbleTyping"><span className="chatBubbleDots"><i /><i /><i /></span> SHIWA is typing…</div>}
+          {aiTyping && <div role="status" className="chatBubbleTyping"><Bot size={15} /><span className="chatBubbleDots"><i /><i /><i /></span></div>}
+          <MessageList contact={contact} messages={messages} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
+        </section>
+        <div className="replyBar">
+          {isVoiceTyping && <div className="voiceOverlay"><span className="voiceLiveDot" /><span>{voiceText || "Listening… speak naturally in Persian"}</span><button type="button" onClick={toggleVoiceTyping} aria-label="Stop Persian dictation"><X size={16} /></button></div>}
+          <Composer replyTo={replyTo} replyName={contact.name} onCancelReply={onCancelReply} timerSeconds={timer} onTimerChange={setTimer} enterToSend={settings.enterToSend} aiActive={aiActive} aiBusy={aiToggleBusy} onToggleAi={onToggleAi} onSendText={onSendText} onSendImage={onSendImage} onSendAudio={onSendAudio} onSendFile={onSendFile} onTyping={handleTypingDraft} dictationText={voiceText} dictationTick={dictationTick} voiceTyping={isVoiceTyping} onToggleVoiceTyping={toggleVoiceTyping} onDictationConsumed={onDictationConsumed} relayOn={relayActive} autoRelay={relayActive && !relayMode} onRelayToggle={onProxyToggle} />
+        </div>
+      </main>
+      {drawerOpen && <><button type="button" className="overlay" aria-label="Close drawer" onClick={() => setDrawerOpen(false)} /><aside className="drawer" role="dialog" aria-label="SHIWA menu"><div className="drawerBanner"><img src={contact.avatarUrl} alt="" /><div><strong>{contact.name}</strong><span>{contact.spokenName}</span></div><button type="button" onClick={() => setDrawerOpen(false)} aria-label="Close"><X size={18} /></button></div><button type="button" className="drawerItem" onClick={() => toast("New groups are coming soon") }><UserRound size={18} />New Group</button><button type="button" className="drawerItem" onClick={() => toast("Contacts") }><UserRound size={18} />Contacts</button><button type="button" className="drawerItem" onClick={onCall}><Phone size={18} />Calls History</button><button type="button" className="drawerItem" onClick={() => { setDrawerOpen(false); onSettings(); }}><Settings size={18} />Settings</button><button type="button" className="drawerItem danger" onClick={() => { setDrawerOpen(false); onBack(); }}><ChevronLeft size={18} />Logout</button></aside></>}
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} onChange={update} />
+      {call && <CallOverlay contact={contact} kind={call.kind} phase={call.phase} {...(call.startedAt !== undefined ? { startedAt: call.startedAt } : {})} onAccept={acceptCall} onDecline={declineCall} onEnd={endCall} />}
     </div>
   );
 }
