@@ -2067,9 +2067,7 @@ export function ChatScreen() {
         <section className="convHistory">
           <div className="contactHero"><img src={contact.avatarUrl} alt={contact.spokenName} /><strong>{contact.name}</strong><span>{relayLabel} connection</span></div>
           {aiActive && <div role="status" className="presenceLine"><Bot size={14} /> agent فعال</div>}
-          {partnerTyping && <div role="status" className="chatBubbleTyping"><span className="chatBubbleDots"><i /><i /><i /></span> SHIWA is typing…</div>}
-          {aiTyping && <div role="status" className="chatBubbleTyping"><Bot size={15} /><span className="chatBubbleDots"><i /><i /><i /></span></div>}
-          <MessageList contact={contact} messages={messages} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
+          <MessageList contact={contact} messages={messages} partnerTyping={partnerTyping} aiTyping={aiTyping} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
         </section>
         <div className="replyBar">
           {isVoiceTyping && <div className="voiceOverlay"><span className="voiceLiveDot" /><span>{voiceText || "Listening… speak naturally in Persian"}</span><button type="button" onClick={toggleVoiceTyping} aria-label="Stop Persian dictation"><X size={16} /></button></div>}

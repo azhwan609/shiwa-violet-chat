@@ -39,10 +39,12 @@ type Props = {
   messages: ChatMessage[];
   onReply: (m: ChatMessage) => void;
   onAiDoubleTap: (m: ChatMessage) => void;
+  partnerTyping?: boolean;
+  aiTyping?: boolean;
 };
 
 /** Transcript and away alerts for new incoming messages. */
-export const MessageList = memo(function MessageList({ contact, messages, onReply, onAiDoubleTap }: Props) {
+export const MessageList = memo(function MessageList({ contact, messages, onReply, onAiDoubleTap, partnerTyping = false, aiTyping = false }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(PAGE);
   const prevHeight = useRef<number | null>(null);
@@ -172,8 +174,10 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
       {start > 0 && <p className="py-2 text-center text-xs text-muted-foreground">Loading earlier messages…</p>}
       <div className="flex flex-col pb-3">
         {shown.map((message) => (
-          <MessageBubble key={message.id} message={message} contactName={contact.name} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
+          <MessageBubble key={message.id} message={message} contactName={contact.name} contactAvatarUrl={contact.avatarUrl} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
         ))}
+        {partnerTyping && <div className="chatBubbleTyping" role="status" aria-live="polite"><span className="chatBubbleDots" aria-hidden="true"><i /><i /><i /></span><span>SHIWA is typing…</span></div>}
+        {aiTyping && <div className="chatBubbleTyping" role="status" aria-label="AI Friend is typing" aria-live="polite"><span aria-hidden="true">AI</span><span className="chatBubbleDots" aria-hidden="true"><i /><i /><i /></span></div>}
       </div>
     </div>
   );

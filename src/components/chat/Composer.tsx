@@ -54,6 +54,10 @@ export const Composer = memo(function Composer(p: Props) {
   const galleryInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
+  const analyser = useRef<AnalyserNode | null>(null);
+  const audioContext = useRef<AudioContext | null>(null);
+  const waveformFrame = useRef<number | null>(null);
+  const [waveform, setWaveform] = useState<number[]>(() => Array.from({ length: 22 }, () => 0.25));
   const chunks = useRef<Blob[]>([]);
   const cancelled = useRef(false);
 
@@ -157,12 +161,33 @@ export const Composer = memo(function Composer(p: Props) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const rec = new MediaRecorder(stream);
+      const Context = window.AudioContext;
+      if (Context) {
+        audioContext.current = new Context();
+        const source = audioContext.current.createMediaStreamSource(stream);
+        analyser.current = audioContext.current.createAnalyser();
+        analyser.current.fftSize = 64;
+        source.connect(analyser.current);
+        const data = new Uint8Array(analyser.current.frequencyBinCount);
+        const sample = () => {
+          if (!analyser.current) return;
+          analyser.current.getByteFrequencyData(data);
+          setWaveform(Array.from({ length: 22 }, (_, index) => Math.max(0.16, (data[index % data.length] ?? 24) / 255)));
+          waveformFrame.current = requestAnimationFrame(sample);
+        };
+        sample();
+      }
       chunks.current = [];
       cancelled.current = false;
       const startedAt = Date.now();
       rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
       rec.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (waveformFrame.current !== null) cancelAnimationFrame(waveformFrame.current);
+        waveformFrame.current = null;
+        analyser.current = null;
+        void audioContext.current?.close();
+        audioContext.current = null;
         const duration = Date.now() - startedAt;
         setRecStart(null);
         if (cancelled.current || duration < 400) return;
@@ -199,19 +224,19 @@ export const Composer = memo(function Composer(p: Props) {
       )}
 
       {recStart !== null ? (
-        <div className="flex h-[42px] items-center gap-3 rounded-full bg-composer ps-4 pe-[7px]">
+        <div className="voiceOverlay voiceGlass flex h-[52px] items-center gap-3 rounded-full bg-composer ps-4 pe-[7px]" role="status" aria-live="polite">
           <span className="h-2.5 w-2.5 shrink-0 animate-rec-blink rounded-full bg-recording" />
           <span className="text-[17px] tabular-nums">{formatDuration(now - recStart)}</span>
-          <span className="flex-1 truncate text-[15px] text-muted-foreground">Recording…</span>
+          <span className="voiceWaves" aria-hidden="true">{waveform.map((height, index) => <i className="vbar" key={index} style={{ height: `${Math.round(height * 28) + 5}px` }} />)}</span><span className="flex-1 truncate text-[15px] text-muted-foreground">Listening…</span>
           <button type="button" aria-label="Discard recording" onClick={() => stopRecording(true)} className={toolBtn}><Trash2 size={20} /></button>
           <button type="button" aria-label="Send voice message" onClick={() => stopRecording(false)} className="grid h-8 w-8 shrink-0 place-items-center text-primary active:scale-90">Voice</button>
         </div>
       ) : (
-        <div className="flex min-h-[54px] items-center rounded-full border border-white/[0.03] bg-[#16161A] ps-5 pe-3">
+        <div className="replyComposer flex min-h-[54px] items-center rounded-full border border-white/[0.06] bg-[#16161A] ps-5 pe-3">
           <textarea ref={input} rows={1} dir="auto" value={text} enterKeyHint={p.enterToSend ? "send" : "enter"} autoCapitalize="sentences" spellCheck onChange={(e) => { setText(e.target.value); p.onTyping?.(e.target.value); }} onKeyDown={onKey} placeholder="Message" aria-label="Message" className="scrollbar-none min-h-[52px] max-h-[288px] min-w-0 flex-1 resize-none touch-pan-y transform-gpu bg-transparent py-3 text-[16px] leading-6 text-foreground outline-none placeholder:text-[#757580]" />
           <div className="flex h-[54px] shrink-0 items-center ps-2">
             <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
-              <PopoverTrigger asChild><button type="button" aria-label="Emoji" className="grid h-8 w-8 place-items-center text-[#0084FF] active:scale-90"><SmileyIcon size={24} /></button></PopoverTrigger>
+              <PopoverTrigger asChild><button type="button" aria-label="Emoji" className="toolButtons emoji grid h-8 w-8 place-items-center text-[#0084FF] active:scale-90"><SmileyIcon size={24} /></button></PopoverTrigger>
               <PopoverContent side="top" align="end" sideOffset={12} onOpenAutoFocus={(e) => e.preventDefault()} className="w-[320px] rounded-2xl border-border bg-popover p-1"><EmojiPicker onPick={insertEmoji} /></PopoverContent>
             </Popover>
           </div>
@@ -220,7 +245,7 @@ export const Composer = memo(function Composer(p: Props) {
 
       <div className="mt-3 flex items-center justify-between gap-1.5">
         <Popover open={plusOpen} onOpenChange={setPlusOpen}>
-          <PopoverTrigger asChild><button type="button" aria-label="Attach" className={cn(toolBtn, "relative") }><PlusCircleIcon size={27} />{p.timerSeconds > 0 && <span className="absolute -end-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-foreground text-background"><Timer size={10} /></span>}</button></PopoverTrigger>
+          <PopoverTrigger asChild><button type="button" aria-label="Attach" className={cn(toolBtn, "attach relative") }><PlusCircleIcon size={27} />{p.timerSeconds > 0 && <span className="absolute -end-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-foreground text-background"><Timer size={10} /></span>}</button></PopoverTrigger>
           <PopoverContent side="top" align="start" sideOffset={10} className="w-60 rounded-2xl border-border bg-popover p-1.5">
             <button type="button" onClick={() => { setPlusOpen(false); fileInput.current?.click(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-[15px] hover:bg-accent"><Paperclip size={18} className="text-primary" /> File</button>
             <div className="my-1 h-px bg-border" />
