@@ -243,12 +243,11 @@ async function askLovable(
 
   if (!options.greeting && isWebResearchRequest(text)) {
     const parallelApiKey = process.env["PARALLEL_API_KEY"];
-    if (!parallelApiKey) throw new Error("AI Friend web search is not connected on this deployment yet.");
     return persistAnswer(await performWebResearch({
       text,
       ...(options.replyContext ? { replyContext: options.replyContext } : {}),
       apiKey,
-      parallelApiKey,
+        ...(parallelApiKey ? { parallelApiKey } : {}),
       signal,
     }));
   }

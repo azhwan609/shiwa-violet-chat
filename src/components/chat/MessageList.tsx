@@ -1,5 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChatMessage } from "@/lib/chat-state";
+import {
+  disablePushOnThisDevice,
+  enablePushOnThisDevice,
+  getPushSubscription,
+  getPushSupport,
+} from "@/lib/push-notifications";
 import type { Contact } from "./contact";
 import { MessageBubble } from "./MessageBubble";
 
@@ -43,6 +49,80 @@ type Props = {
   aiTyping?: boolean;
 };
 
+function PushNotificationsControl() {
+  const [support, setSupport] = useState<ReturnType<typeof getPushSupport>>("unsupported");
+  const [subscribed, setSubscribed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    setSupport(getPushSupport());
+    let active = true;
+    void getPushSubscription()
+      .then((subscription) => {
+        if (active) setSubscribed(Boolean(subscription));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggle = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      if (subscribed) {
+        await disablePushOnThisDevice();
+        setSubscribed(false);
+        setMessage("Push disabled on this device.");
+      } else {
+        await enablePushOnThisDevice();
+        setSubscribed(true);
+        setMessage("This device is subscribed. Server delivery is not configured yet.");
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update push settings.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (support === "unsupported") return null;
+  const needsSetup = support === "missing-vapid-key";
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+      <button
+        type="button"
+        onClick={() => void toggle()}
+        disabled={busy || (needsSetup && !subscribed)}
+        title={
+          needsSetup
+            ? "Configure VITE_VAPID_PUBLIC_KEY and the push backend to enable push."
+            : undefined
+        }
+        className="rounded-full border border-border px-3 py-1.5 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {busy
+          ? "Updating…"
+          : subscribed
+            ? "Turn off push on this device"
+            : needsSetup
+              ? "Push setup required"
+              : "Enable push on this device"}
+      </button>
+      <span role="status" aria-live="polite">
+        {message ||
+          (subscribed
+            ? "Device subscription only; server delivery is not configured."
+            : needsSetup
+              ? "VAPID key and backend setup are required."
+              : "Push subscriptions are not yet registered with the server.")}
+      </span>
+    </div>
+  );
+}
+
 /** Transcript and away alerts for new incoming messages. */
 export const MessageList = memo(function MessageList({ contact, messages, onReply, onAiDoubleTap, partnerTyping = false, aiTyping = false }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -79,20 +159,6 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
       console.warn("Could not register notification service worker", error);
       serviceWorkerRegistration.current = null;
     });
-  }, []);
-
-  useEffect(() => {
-    const requestPermissionFromGesture = () => {
-      if ("Notification" in window && Notification.permission === "default") {
-        void Notification.requestPermission().catch(() => undefined);
-      }
-    };
-    document.addEventListener("pointerdown", requestPermissionFromGesture, { once: true });
-    document.addEventListener("keydown", requestPermissionFromGesture, { once: true });
-    return () => {
-      document.removeEventListener("pointerdown", requestPermissionFromGesture);
-      document.removeEventListener("keydown", requestPermissionFromGesture);
-    };
   }, []);
 
   useEffect(() => {
@@ -170,14 +236,51 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
   }, [start]);
 
   return (
-    <div ref={scroller} onScroll={onScroll} className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      {start > 0 && <p className="py-2 text-center text-xs text-muted-foreground">Loading earlier messages…</p>}
+    <div
+      ref={scroller}
+      onScroll={onScroll}
+      className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain"
+    >
+      <PushNotificationsControl />
+      {start > 0 && (
+        <p className="py-2 text-center text-xs text-muted-foreground">Loading earlier messages…</p>
+      )}
       <div className="flex flex-col pb-3">
         {shown.map((message) => (
-          <MessageBubble key={message.id} message={message} contactName={contact.name} contactAvatarUrl={contact.avatarUrl} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
+          <MessageBubble
+            key={message.id}
+            message={message}
+            contactName={contact.name}
+            contactAvatarUrl={contact.avatarUrl}
+            onReply={onReply}
+            onAiDoubleTap={onAiDoubleTap}
+          />
         ))}
-        {partnerTyping && <div className="chatBubbleTyping" role="status" aria-live="polite"><span className="chatBubbleDots" aria-hidden="true"><i /><i /><i /></span><span>SHIWA is typing…</span></div>}
-        {aiTyping && <div className="chatBubbleTyping" role="status" aria-label="AI Friend is typing" aria-live="polite"><span aria-hidden="true">AI</span><span className="chatBubbleDots" aria-hidden="true"><i /><i /><i /></span></div>}
+        {partnerTyping && (
+          <div className="chatBubbleTyping" role="status" aria-live="polite">
+            <span className="chatBubbleDots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span>SHIWA is typing…</span>
+          </div>
+        )}
+        {aiTyping && (
+          <div
+            className="chatBubbleTyping"
+            role="status"
+            aria-label="AI Friend is typing"
+            aria-live="polite"
+          >
+            <span aria-hidden="true">AI</span>
+            <span className="chatBubbleDots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

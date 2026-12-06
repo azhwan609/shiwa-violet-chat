@@ -15,18 +15,27 @@ const planSchema = z.object({
 
 const summarySchema = z.object({
   introduction: z.string().trim().min(1).max(500),
-  items: z.array(z.object({
-    sourceIndex: z.number().int().min(1).max(MAX_RESEARCH_RESULTS),
-    description: z.string().trim().min(1).max(400),
-  })).min(1).max(MAX_RESEARCH_RESULTS),
+  items: z
+    .array(
+      z.object({
+        sourceIndex: z.number().int().min(1).max(MAX_RESEARCH_RESULTS),
+        description: z.string().trim().min(1).max(400),
+      }),
+    )
+    .min(1)
+    .max(MAX_RESEARCH_RESULTS),
 });
 
 const searchResponseSchema = z.object({
-  results: z.array(z.object({
-    url: z.string(),
-    title: z.string().nullish(),
-    excerpts: z.array(z.string()).nullish(),
-  })).default([]),
+  results: z
+    .array(
+      z.object({
+        url: z.string(),
+        title: z.string().nullish(),
+        excerpts: z.array(z.string()).nullish(),
+      }),
+    )
+    .default([]),
   warnings: z.array(z.unknown()).optional(),
 });
 
@@ -44,11 +53,16 @@ function normalizeForIntent(text: string): string {
 /** Search is an explicit tool action, not an automatic reaction to every question. */
 export function isWebResearchRequest(text: string): boolean {
   const value = normalizeForIntent(text);
-  return /(?:جست ?وجو|جستجو|سرچ|تحقیق|ریسرچ|پیدا کن|پیداش کن|پیدا کنید|لینک(?:ش|شون| ها|های)?(?: رو)?(?: بده| بفرست| می خوام|میخوام)|منبع(?: ها|های)?(?: بده| بفرست)|وب ?سایت|سایت(?: ها|های)? .*?(?:پیدا|معرفی|بده|بفرست))/iu.test(value);
+  return /(?:جست ?وجو|جستجو|سرچ|تحقیق|ریسرچ|پیدا کن|پیداش کن|پیدا کنید|لینک(?:ش|شون| ها|های)?(?: رو)?(?: بده| بفرست| می خوام|میخوام)|منبع(?: ها|های)?(?: بده| بفرست)|وب ?سایت|سایت(?: ها|های)? .*?(?:پیدا|معرفی|بده|بفرست)|\bsearch(?: the)? (?:web|internet)\b|\bfind (?:me )?(?:links?|sources?)\b)/iu.test(
+    value,
+  );
 }
 
 export function parseModelJson(raw: string): unknown {
-  const withoutFence = raw.trim().replace(/^```(?:json)?\s*/iu, "").replace(/\s*```$/u, "");
+  const withoutFence = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/iu, "")
+    .replace(/\s*```$/u, "");
   const start = withoutFence.indexOf("{");
   const end = withoutFence.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("AI Friend returned an invalid research plan.");
@@ -58,12 +72,63 @@ export function parseModelJson(raw: string): unknown {
 function safeHttpUrl(value: string): string | null {
   try {
     const url = new URL(value);
-    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) return null;
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password)
+      return null;
     url.hash = "";
     return url.toString().slice(0, 2_048);
   } catch {
     return null;
   }
+}
+
+function decodeHtml(value: string): string {
+  return value
+    .replace(/&amp;/giu, "&")
+    .replace(/&quot;/giu, '"')
+    .replace(/&#x27;|&#39;/giu, "'")
+    .replace(/&lt;/giu, "<")
+    .replace(/&gt;/giu, ">");
+}
+
+/** Extract only result links actually returned by DuckDuckGo's public HTML search page. */
+export function parseFallbackSearchResults(html: string): ResearchSource[] {
+  const results: Array<{ url: string; title: string; excerpts: string[] }> = [];
+  for (const block of html.match(
+    /<div\b[^>]*class=["'][^"']*\bresult\b[^"']*["'][\s\S]*?<\/div>/giu,
+  ) ?? []) {
+    const anchor = block.match(
+      /<a\b[^>]*class=["'][^"']*\bresult__a\b[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/iu,
+    );
+    if (!anchor) continue;
+    const rawHref = anchor[1];
+    const rawTitle = anchor[2];
+    if (!rawHref || rawTitle === undefined) continue;
+    let href = decodeHtml(rawHref);
+    try {
+      const redirect = new URL(href, "https://html.duckduckgo.com");
+      if (redirect.hostname === "html.duckduckgo.com" && redirect.pathname === "/l/")
+        href = redirect.searchParams.get("uddg") ?? "";
+    } catch {
+      continue;
+    }
+    const title = decodeHtml(rawTitle.replace(/<[^>]+>/gu, ""))
+      .replace(/\s+/gu, " ")
+      .trim();
+    const snippet =
+      block.match(
+        /<(?:a|div)\b[^>]*class=["'][^"']*\bresult__snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div)>/iu,
+      )?.[1] ?? "";
+    results.push({
+      url: href,
+      title,
+      excerpts: [
+        decodeHtml(snippet.replace(/<[^>]+>/gu, " "))
+          .replace(/\s+/gu, " ")
+          .trim(),
+      ],
+    });
+  }
+  return normalizeSearchResults({ results });
 }
 
 export function normalizeSearchResults(payload: unknown): ResearchSource[] {
@@ -112,9 +177,27 @@ async function searchWeb(
   requestText: string,
   queries: string[],
   apiKey: string,
-  parallelApiKey: string,
+  parallelApiKey: string | undefined,
   signal: AbortSignal,
 ): Promise<ResearchSource[]> {
+  if (!parallelApiKey) {
+    const query = queries.slice(0, 3).join(" ").slice(0, 240);
+    const response = await fetch(
+      `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+      {
+        signal,
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; SHIWAResearch/1.0)" },
+      },
+    );
+    if (!response.ok) throw new Error(`AI Friend web search failed (${response.status}).`);
+    const sources = parseFallbackSearchResults(await response.text()).slice(
+      0,
+      MAX_RESEARCH_RESULTS,
+    );
+    if (!sources.length)
+      throw new Error("AI Friend could not find reliable sources for this request.");
+    return sources;
+  }
   const response = await fetch("https://connector-gateway.lovable.dev/parallel/v1/search", {
     method: "POST",
     signal,
@@ -131,12 +214,12 @@ async function searchWeb(
     }),
   });
   if (!response.ok) {
-    const providerBody = await response.text();
-    console.error(`Web-search gateway request failed [${response.status}]: ${providerBody.slice(0, 500)}`);
-    throw new Error(`AI Friend web search failed (${response.status}): ${providerBody.slice(0, 240)}`);
+    console.error(`Web-search gateway request failed [${response.status}]`);
+    throw new Error(`AI Friend web search failed (${response.status}).`);
   }
   const sources = normalizeSearchResults(await response.json());
-  if (!sources.length) throw new Error("AI Friend could not find reliable sources for this request.");
+  if (!sources.length)
+    throw new Error("AI Friend could not find reliable sources for this request.");
   return sources;
 }
 
@@ -151,21 +234,24 @@ export async function performWebResearch({
   text: string;
   replyContext?: string;
   apiKey: string;
-  parallelApiKey: string;
+  parallelApiKey?: string;
   signal: AbortSignal;
 }): Promise<string> {
+  // Bound planning, web search, and grounded summarization as one unit.
+  const researchSignal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
   const requestText = replyContext
     ? `${text}\nزمینه پیام قبلی: ${replyContext.slice(0, 600)}`
     : text;
   const rawPlan = await requestGemini({
     apiKey,
-    signal,
+    signal: researchSignal,
     json: true,
     temperature: 0.2,
     messages: [
       {
         role: "system",
-        content: "You are the search planner for Joker. Return only JSON with this shape: {\"queries\":[\"...\"]}. Create one to three short English keyword queries, each three to six words, that together cover the user's research request. Do not answer the request and do not invent URLs.",
+        content:
+          'You are the search planner for Joker. Return only JSON with this shape: {"queries":["..."]}. Create one to three short English keyword queries, each three to six words, that together cover the user\'s research request. Do not answer the request and do not invent URLs.',
       },
       { role: "user", content: requestText.slice(0, 2_000) },
     ],
@@ -173,13 +259,22 @@ export async function performWebResearch({
   const plan = planSchema.safeParse(parseModelJson(rawPlan));
   if (!plan.success) throw new Error("AI Friend could not build a valid web-search plan.");
 
-  const sources = await searchWeb(requestText, plan.data.queries, apiKey, parallelApiKey, signal);
-  const sourceContext = sources.map((source, index) =>
-    `SOURCE ${index + 1}\nTITLE: ${source.title}\nURL: ${source.url}\nEXCERPT: ${source.excerpt}`,
-  ).join("\n\n");
+  const sources = await searchWeb(
+    requestText,
+    plan.data.queries,
+    apiKey,
+    parallelApiKey,
+    researchSignal,
+  );
+  const sourceContext = sources
+    .map(
+      (source, index) =>
+        `SOURCE ${index + 1}\nTITLE: ${source.title}\nURL: ${source.url}\nEXCERPT: ${source.excerpt}`,
+    )
+    .join("\n\n");
   const rawSummary = await requestGemini({
     apiKey,
-    signal,
+    signal: researchSignal,
     json: true,
     temperature: 0.35,
     messages: [

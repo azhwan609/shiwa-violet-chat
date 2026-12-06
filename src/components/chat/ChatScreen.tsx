@@ -26,7 +26,13 @@ import {
 import { mergeTranscript } from "@/lib/dictation";
 import { aiModeFromStoredMessage, aiTapRequestId, isAiMessageId, latestAiMode, shouldAskAi } from "@/lib/ai-friend";
 import { RealtimeReadinessGate } from "@/lib/realtime-readiness";
-import { CallOverlay, type CallKind, type CallPhase } from "./CallOverlay";
+import {
+  CallOverlay,
+  type CallKind,
+  type CallPhase,
+  type WebRtcSignalEvent,
+  type WebRtcSignalPayload,
+} from "./CallOverlay";
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
@@ -48,6 +54,7 @@ function showControlCheck() {
 }
 
 const STORE_KEY = "shiwa.messages.v1";
+const INTRO_SEEN_KEY = "shiwa-welcome-intro-seen";
 /** Messages older than this (set by Reset invite) are never shown again on this device. */
 const CLEARED_AT_KEY = "shiwa.history_cleared_at.v1";
 
@@ -116,6 +123,7 @@ type CallSession = {
   id: string;
   kind: CallKind;
   phase: CallPhase;
+  initiator?: boolean;
   startedAt?: number;
   callerName?: string;
 };
@@ -125,6 +133,8 @@ type CallSignal = {
   callerName?: string;
   kind?: CallKind;
   senderId?: string;
+  description?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
 };
 const SUPABASE_MEDIA_ORIGIN = (() => {
   try {
@@ -309,6 +319,9 @@ export function ChatScreen() {
   const [call, setCall] = useState<CallSession | null>(null);
   const callRef = useRef<CallSession | null>(null);
   callRef.current = call;
+  const callSignalHandlersRef = useRef(
+    new Set<(event: WebRtcSignalEvent, payload: WebRtcSignalPayload) => void>(),
+  );
   const { settings, update, style } = useChatSettings();
 
   const messagesRef = useRef(messages);
@@ -351,6 +364,16 @@ export function ChatScreen() {
   const relaySeenQueueRef = useRef(new Set<string>());
   const relaySeenSentRef = useRef(new Set<string>());
   const relaySeenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(INTRO_SEEN_KEY) === "1") {
+        introFinishedRef.current = true;
+        setStage(roomRef.current ? "chat" : "invite");
+      }
+    } catch {
+      // Storage may be unavailable; the intro remains dismissible in this session.
+    }
+  }, []);
   const relayCapable = Boolean(
     room && (room.relay || (userId && !room.id.startsWith("local-pair-"))),
   );
@@ -724,6 +747,7 @@ export function ChatScreen() {
                 id: invite.callId!,
                 kind: invite.kind!,
                 phase: "incoming",
+                initiator: false,
                 ...(invite.callerName ? { callerName: invite.callerName } : {}),
               },
         );
@@ -739,9 +763,43 @@ export function ChatScreen() {
       .on("broadcast", { event: "call:ended" }, ({ payload }) => {
         const signal = payload as CallSignal;
         if (signal.senderId === ownDeviceId) return;
-        setCall((current) =>
-          !signal.callId || current?.id === signal.callId ? null : current,
-        );
+        setCall((current) => (!signal.callId || current?.id === signal.callId ? null : current));
+      })
+      .on("broadcast", { event: "call:offer" }, ({ payload }) => {
+        const signal = payload as CallSignal;
+        const current = callRef.current;
+        if (
+          signal.senderId === ownDeviceId ||
+          !current ||
+          signal.callId !== current.id ||
+          !signal.description
+        )
+          return;
+        callSignalHandlersRef.current.forEach((handler) => handler("call:offer", signal));
+      })
+      .on("broadcast", { event: "call:answer" }, ({ payload }) => {
+        const signal = payload as CallSignal;
+        const current = callRef.current;
+        if (
+          signal.senderId === ownDeviceId ||
+          !current ||
+          signal.callId !== current.id ||
+          !signal.description
+        )
+          return;
+        callSignalHandlersRef.current.forEach((handler) => handler("call:answer", signal));
+      })
+      .on("broadcast", { event: "call:ice" }, ({ payload }) => {
+        const signal = payload as CallSignal;
+        const current = callRef.current;
+        if (
+          signal.senderId === ownDeviceId ||
+          !current ||
+          signal.callId !== current.id ||
+          !signal.candidate
+        )
+          return;
+        callSignalHandlersRef.current.forEach((handler) => handler("call:ice", signal));
       })
       .on("broadcast", { event: "media_ready" }, async ({ payload }) => {
         const ready = payload as {
@@ -1862,13 +1920,34 @@ export function ChatScreen() {
       return false;
     }
   }, []);
+  const registerCallSignalHandler = useCallback(
+    (handler: (event: WebRtcSignalEvent, payload: WebRtcSignalPayload) => void) => {
+      callSignalHandlersRef.current.add(handler);
+      return () => {
+        callSignalHandlersRef.current.delete(handler);
+      };
+    },
+    [],
+  );
+  const sendWebRtcSignal = useCallback(
+    (event: WebRtcSignalEvent, payload: WebRtcSignalPayload) => {
+      const current = callRef.current;
+      if (!current) return Promise.resolve(false);
+      return sendCallSignal(event, {
+        ...payload,
+        callId: current.id,
+        senderId: deviceIdRef.current ?? "shiwa-device",
+      });
+    },
+    [sendCallSignal],
+  );
   const onCall = useCallback(() => {
     if (!room || !roomChannelRef.current) {
       toast.error("Connect to a chat room before starting a call.");
       return;
     }
     const callId = `call-${newId()}`;
-    setCall({ id: callId, kind: "voice", phase: "outgoing" });
+    setCall({ id: callId, kind: "voice", phase: "outgoing", initiator: true });
     void sendCallSignal("call:invite", {
       callId,
       callerId: deviceIdRef.current ?? "shiwa-device",
@@ -1879,6 +1958,11 @@ export function ChatScreen() {
   }, [room, sendCallSignal]);
   const finishIntro = useCallback(() => {
     introFinishedRef.current = true;
+    try {
+      localStorage.setItem(INTRO_SEEN_KEY, "1");
+    } catch {
+      // Keep the in-memory completion even if persistent storage is unavailable.
+    }
     setStage(roomRef.current ? "chat" : "invite");
   }, []);
   const onVideo = useCallback(() => {
@@ -1887,7 +1971,7 @@ export function ChatScreen() {
       return;
     }
     const callId = `call-${newId()}`;
-    setCall({ id: callId, kind: "video", phase: "outgoing" });
+    setCall({ id: callId, kind: "video", phase: "outgoing", initiator: true });
     void sendCallSignal("call:invite", {
       callId,
       callerId: deviceIdRef.current ?? "shiwa-device",
@@ -2037,46 +2121,263 @@ export function ChatScreen() {
 
   const relayLabel = relayActive ? (realtimeDown ? "Connecting" : "Connected") : "Direct";
   return (
-    <div style={style} className="mainApp relative h-dvh overflow-hidden bg-black font-sans text-foreground">
+    <div
+      style={style}
+      className="mainApp relative h-dvh overflow-hidden bg-black font-sans text-foreground"
+    >
       <aside className="leftPanel" aria-label="SHIWA navigation">
-        <button type="button" className="chatButton active" onClick={() => setDrawerOpen(false)} aria-label="Open SHIWA chat">
+        <button
+          type="button"
+          className="chatButton active"
+          onClick={() => setDrawerOpen(false)}
+          aria-label="Open SHIWA chat"
+        >
           <img src={contact.avatarUrl} alt="" />
           <span className="chatButtonStatus" />
-          {messages.filter((m) => m.from === "them").length > 0 && <b>{Math.min(99, messages.filter((m) => m.from === "them").length)}</b>}
+          {messages.filter((m) => m.from === "them").length > 0 && (
+            <b>{Math.min(99, messages.filter((m) => m.from === "them").length)}</b>
+          )}
         </button>
         <div className="dock">
-          <button type="button" className="dockTile" onClick={onCall} aria-label="Voice call"><Phone size={20} /><span>Call</span></button>
-          <button type="button" className={`dockTile ${relayActive ? "isOn" : ""}`} onClick={onProxyToggle} aria-label={`Relay ${relayLabel}`}><ShieldCheck size={20} /><span>{relayLabel}</span></button>
-          <button type="button" className={`dockTile agentTile ${aiActive ? "isOn talking" : ""}`} onClick={onToggleAi} aria-label="Toggle AI assistant" disabled={aiToggleBusy}><Bot size={20} /><span>Agent</span></button>
-          <button type="button" className="dockTile" onClick={() => document.querySelector<HTMLTextAreaElement>("textarea[aria-label=Message]")?.focus()} aria-label="Focus chat"><MessageCircle size={20} /><span>Chat</span></button>
-          <button type="button" className="dockTile" onClick={() => setDrawerOpen(true)} aria-label="Open settings"><Settings size={20} /><span>Settings</span></button>
+          <button type="button" className="dockTile" onClick={onCall} aria-label="Voice call">
+            <Phone size={20} />
+            <span>Call</span>
+          </button>
+          <button
+            type="button"
+            className={`dockTile ${relayActive ? "isOn" : ""}`}
+            onClick={onProxyToggle}
+            aria-label={`Relay ${relayLabel}`}
+          >
+            <ShieldCheck size={20} />
+            <span>{relayLabel}</span>
+          </button>
+          <button
+            type="button"
+            className={`dockTile agentTile ${aiActive ? "isOn talking" : ""}`}
+            onClick={onToggleAi}
+            aria-label="Toggle AI assistant"
+            disabled={aiToggleBusy}
+          >
+            <Bot size={20} />
+            <span>Agent</span>
+          </button>
+          <button
+            type="button"
+            className="dockTile"
+            onClick={() =>
+              document.querySelector<HTMLTextAreaElement>("textarea[aria-label=Message]")?.focus()
+            }
+            aria-label="Focus chat"
+          >
+            <MessageCircle size={20} />
+            <span>Chat</span>
+          </button>
+          <button
+            type="button"
+            className="dockTile"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Open settings"
+          >
+            <Settings size={20} />
+            <span>Settings</span>
+          </button>
         </div>
       </aside>
       <main className="rightPanel">
         <div className="topBar">
           <div className="topBarStart">
-            <button type="button" className="topBarIcon" aria-label="Toggle sidebar" onClick={() => document.body.classList.toggle("sidebar-collapsed")}><Menu size={20} /></button>
-            <ChatHeader contact={contact} onBack={onBack} onCall={onCall} onVideo={onVideo} onSettings={onSettings} />
-            <div className="topBarIdentity"><strong>{contact.name}</strong><span>{relayLabel} · {partnerConnected ? "online" : "ready"}</span></div>
+            <button
+              type="button"
+              className="topBarIcon"
+              aria-label="Toggle sidebar"
+              onClick={() => document.body.classList.toggle("sidebar-collapsed")}
+            >
+              <Menu size={20} />
+            </button>
+            <ChatHeader
+              contact={contact}
+              onBack={onBack}
+              onCall={onCall}
+              onVideo={onVideo}
+              onSettings={onSettings}
+            />
+            <div className="topBarIdentity">
+              <strong>{contact.name}</strong>
+              <span>
+                {relayLabel} · {partnerConnected ? "online" : "ready"}
+              </span>
+            </div>
           </div>
           <div className="topBarEnd">
-            <button type="button" className="topBarIcon" aria-label="More options" onClick={() => setMoreOpen((value) => !value)}><MoreVertical size={20} /></button>
-            {moreOpen && <div className="moreMenu"><button type="button" onClick={() => toast.info(`${contact.name} · ${relayLabel}`)}><Info size={16} />Info</button><button type="button" onClick={() => toast("Notifications muted") }><VolumeX size={16} />Mute</button><button type="button" onClick={() => { dispatch({ type: "clear" }); setMoreOpen(false); }}><Trash2 size={16} />Clear chat</button></div>}
+            <button
+              type="button"
+              className="topBarIcon"
+              aria-label="More options"
+              onClick={() => setMoreOpen((value) => !value)}
+            >
+              <MoreVertical size={20} />
+            </button>
+            {moreOpen && (
+              <div className="moreMenu">
+                <button type="button" onClick={() => toast.info(`${contact.name} · ${relayLabel}`)}>
+                  <Info size={16} />
+                  Info
+                </button>
+                <button type="button" onClick={() => toast("Notifications muted")}>
+                  <VolumeX size={16} />
+                  Mute
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dispatch({ type: "clear" });
+                    setMoreOpen(false);
+                  }}
+                >
+                  <Trash2 size={16} />
+                  Clear chat
+                </button>
+              </div>
+            )}
           </div>
         </div>
         <section className="convHistory">
-          <div className="contactHero"><img src={contact.avatarUrl} alt={contact.spokenName} /><strong>{contact.name}</strong><span>{relayLabel} connection</span></div>
-          {aiActive && <div role="status" className="presenceLine"><Bot size={14} /> agent فعال</div>}
-          <MessageList contact={contact} messages={messages} partnerTyping={partnerTyping} aiTyping={aiTyping} onReply={onReply} onAiDoubleTap={onAiDoubleTap} />
+          <div className="contactHero">
+            <img src={contact.avatarUrl} alt={contact.spokenName} />
+            <strong>{contact.name}</strong>
+            <span>{relayLabel} connection</span>
+          </div>
+          {aiActive && (
+            <div role="status" className="presenceLine">
+              <Bot size={14} /> agent فعال
+            </div>
+          )}
+          <MessageList
+            contact={contact}
+            messages={messages}
+            partnerTyping={partnerTyping}
+            aiTyping={aiTyping}
+            onReply={onReply}
+            onAiDoubleTap={onAiDoubleTap}
+          />
         </section>
         <div className="replyBar">
-          {isVoiceTyping && <div className="voiceOverlay"><span className="voiceLiveDot" /><span>{voiceText || "Listening… speak naturally in Persian"}</span><button type="button" onClick={toggleVoiceTyping} aria-label="Stop Persian dictation"><X size={16} /></button></div>}
-          <Composer replyTo={replyTo} replyName={contact.name} onCancelReply={onCancelReply} timerSeconds={timer} onTimerChange={setTimer} enterToSend={settings.enterToSend} aiActive={aiActive} aiBusy={aiToggleBusy} onToggleAi={onToggleAi} onSendText={onSendText} onSendImage={onSendImage} onSendAudio={onSendAudio} onSendFile={onSendFile} onTyping={handleTypingDraft} dictationText={voiceText} dictationTick={dictationTick} voiceTyping={isVoiceTyping} onToggleVoiceTyping={toggleVoiceTyping} onDictationConsumed={onDictationConsumed} relayOn={relayActive} autoRelay={relayActive && !relayMode} onRelayToggle={onProxyToggle} />
+          {isVoiceTyping && (
+            <div className="voiceOverlay">
+              <span className="voiceLiveDot" />
+              <span>{voiceText || "Listening… speak naturally in Persian"}</span>
+              <button type="button" onClick={toggleVoiceTyping} aria-label="Stop Persian dictation">
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          <Composer
+            replyTo={replyTo}
+            replyName={contact.name}
+            onCancelReply={onCancelReply}
+            timerSeconds={timer}
+            onTimerChange={setTimer}
+            enterToSend={settings.enterToSend}
+            aiActive={aiActive}
+            aiBusy={aiToggleBusy}
+            onToggleAi={onToggleAi}
+            onSendText={onSendText}
+            onSendImage={onSendImage}
+            onSendAudio={onSendAudio}
+            onSendFile={onSendFile}
+            onTyping={handleTypingDraft}
+            dictationText={voiceText}
+            dictationTick={dictationTick}
+            voiceTyping={isVoiceTyping}
+            onToggleVoiceTyping={toggleVoiceTyping}
+            onDictationConsumed={onDictationConsumed}
+            relayOn={relayActive}
+            autoRelay={relayActive && !relayMode}
+            onRelayToggle={onProxyToggle}
+          />
         </div>
       </main>
-      {drawerOpen && <><button type="button" className="overlay" aria-label="Close drawer" onClick={() => setDrawerOpen(false)} /><aside className="drawer" role="dialog" aria-label="SHIWA menu"><div className="drawerBanner"><img src={contact.avatarUrl} alt="" /><div><strong>{contact.name}</strong><span>{contact.spokenName}</span></div><button type="button" onClick={() => setDrawerOpen(false)} aria-label="Close"><X size={18} /></button></div><button type="button" className="drawerItem" onClick={() => toast("New groups are coming soon") }><UserRound size={18} />New Group</button><button type="button" className="drawerItem" onClick={() => toast("Contacts") }><UserRound size={18} />Contacts</button><button type="button" className="drawerItem" onClick={onCall}><Phone size={18} />Calls History</button><button type="button" className="drawerItem" onClick={() => { setDrawerOpen(false); onSettings(); }}><Settings size={18} />Settings</button><button type="button" className="drawerItem danger" onClick={() => { setDrawerOpen(false); onBack(); }}><ChevronLeft size={18} />Logout</button></aside></>}
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} onChange={update} />
-      {call && <CallOverlay contact={contact} kind={call.kind} phase={call.phase} {...(call.startedAt !== undefined ? { startedAt: call.startedAt } : {})} onAccept={acceptCall} onDecline={declineCall} onEnd={endCall} />}
+      {drawerOpen && (
+        <>
+          <button
+            type="button"
+            className="overlay"
+            aria-label="Close drawer"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="drawer" role="dialog" aria-label="SHIWA menu">
+            <div className="drawerBanner">
+              <img src={contact.avatarUrl} alt="" />
+              <div>
+                <strong>{contact.name}</strong>
+                <span>{contact.spokenName}</span>
+              </div>
+              <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            <button
+              type="button"
+              className="drawerItem"
+              onClick={() => toast("New groups are coming soon")}
+            >
+              <UserRound size={18} />
+              New Group
+            </button>
+            <button type="button" className="drawerItem" onClick={() => toast("Contacts")}>
+              <UserRound size={18} />
+              Contacts
+            </button>
+            <button type="button" className="drawerItem" onClick={onCall}>
+              <Phone size={18} />
+              Calls History
+            </button>
+            <button
+              type="button"
+              className="drawerItem"
+              onClick={() => {
+                setDrawerOpen(false);
+                onSettings();
+              }}
+            >
+              <Settings size={18} />
+              Settings
+            </button>
+            <button
+              type="button"
+              className="drawerItem danger"
+              onClick={() => {
+                setDrawerOpen(false);
+                onBack();
+              }}
+            >
+              <ChevronLeft size={18} />
+              Logout
+            </button>
+          </aside>
+        </>
+      )}
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        settings={settings}
+        onChange={update}
+      />
+      {call && (
+        <CallOverlay
+          contact={contact}
+          kind={call.kind}
+          phase={call.phase}
+          isInitiator={call.initiator === true}
+          {...(call.startedAt !== undefined ? { startedAt: call.startedAt } : {})}
+          onAccept={acceptCall}
+          onDecline={declineCall}
+          onEnd={endCall}
+          onSignal={registerCallSignalHandler}
+          sendSignal={sendWebRtcSignal}
+        />
+      )}
     </div>
   );
 }
