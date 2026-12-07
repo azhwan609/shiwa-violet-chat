@@ -33,7 +33,6 @@ import {
   type WebRtcSignalEvent,
   type WebRtcSignalPayload,
 } from "./CallOverlay";
-import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { SettingsDialog } from "./SettingsDialog";
@@ -41,6 +40,7 @@ import { IntroVideo } from "./IntroVideo";
 import { InviteScreen } from "./InviteScreen";
 import { SHIWA } from "./contact";
 import { useChatSettings } from "./useChatSettings";
+import { IranLiveClock } from "./icons";
 
 function showControlCheck() {
   toast.custom(
@@ -2195,18 +2195,24 @@ export function ChatScreen() {
             >
               <Menu size={20} />
             </button>
-            <ChatHeader
-              contact={contact}
-              onBack={onBack}
-              onCall={onCall}
-              onVideo={onVideo}
-              onSettings={onSettings}
-            />
+            <img className="topBarAvatar" src={contact.avatarUrl} alt={contact.spokenName} />
             <div className="topBarIdentity">
               <strong>{contact.name}</strong>
               <span>
                 {relayLabel} · {partnerConnected ? "online" : "ready"}
               </span>
+            </div>
+            <div className="topBarActions" dir="ltr">
+              <IranLiveClock />
+              <button type="button" className="topBarIcon" aria-label="Voice call" onClick={onCall}>
+                <Phone size={19} />
+              </button>
+              <button type="button" className="topBarIcon" aria-label="Video call" onClick={onVideo}>
+                <Video size={19} />
+              </button>
+              <button type="button" className="topBarIcon" aria-label="Settings" onClick={onSettings}>
+                <Settings size={19} />
+              </button>
             </div>
           </div>
           <div className="topBarEnd">

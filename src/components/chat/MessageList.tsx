@@ -268,12 +268,11 @@ export const MessageList = memo(function MessageList({ contact, messages, onRepl
         )}
         {aiTyping && (
           <div
-            className="chatBubbleTyping"
+            className="chatBubbleMessage chatBubbleIncoming aiTypingBubble"
             role="status"
             aria-label="AI Friend is typing"
             aria-live="polite"
           >
-            <span aria-hidden="true">AI</span>
             <span className="chatBubbleDots" aria-hidden="true">
               <i />
               <i />
