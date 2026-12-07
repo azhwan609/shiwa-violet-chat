@@ -248,3 +248,26 @@
 .drawerItem:hover { background: #eee; }.drawerItem svg { color: #888; margin-right: 22px; }
 .overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); backdrop-filter: none; }
 body.sidebar-collapsed .leftPanel { width: 0; min-width: 0; border-right: 0; }
+
+/* User-supplied Telegram artwork for the invitation page. Invite logic is unchanged. */
+.invite-screen {
+  background-color: #08b8df !important;
+  background-image: url('/assets/invite-background.webp') !important;
+  background-position: center center !important;
+  background-size: cover !important;
+  background-repeat: no-repeat !important;
+}
+.invite-screen > div[aria-hidden] {
+  background: linear-gradient(90deg, rgba(0,0,0,.04) 0%, rgba(0,0,0,.06) 45%, rgba(0,0,0,.42) 100%) !important;
+}
+.invite-content { width:100%; }
+.invite-content > header,
+.invite-content > section { width:min(100%, 560px); }
+.invite-content > header { padding-inline:4px; }
+.invite-content > section { background:rgba(15,25,35,.78) !important; border-color:rgba(255,255,255,.3) !important; backdrop-filter:blur(12px); }
+@media (min-width: 1024px) { .invite-content { padding-right:clamp(1rem, 5vw, 5rem); } }
+@media (max-width: 700px) {
+  .invite-screen { background-position: 28% center !important; }
+  .invite-screen > div[aria-hidden] { background:rgba(0,0,0,.18) !important; }
+  .invite-content > header, .invite-content > section { width:100%; }
+}

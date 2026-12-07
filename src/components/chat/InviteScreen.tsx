@@ -35,7 +35,7 @@ export function InviteScreen({
   onEnterPartnerChat,
 }: Props) {
   return (
-    <main className="relative flex h-[100svh] min-h-[580px] flex-col overflow-y-auto bg-black px-5 py-6 text-white sm:px-7">
+    <main className="invite-screen relative flex h-[100svh] min-h-[580px] flex-col overflow-y-auto bg-black px-5 py-6 text-white sm:px-7">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 overflow-hidden bg-[linear-gradient(160deg,#12152a_0%,#080914_42%,#000_82%)]"
@@ -44,7 +44,7 @@ export function InviteScreen({
         <div className="absolute -left-1/3 top-[18%] h-[55%] w-[160%] rotate-[-16deg] border-y border-slate-200/[.10] bg-gradient-to-b from-transparent via-white/[.045] to-transparent" />
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_25%,rgba(108,56,255,.18),transparent_38%)]" />
       </div>
-      <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-5 py-2">
+      <div className="invite-content relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center gap-5 py-2 lg:items-end">
         <header className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <span className="grid h-9 w-9 place-items-center rounded-xl border border-violet-300/25 bg-violet-500/10">
