@@ -178,3 +178,18 @@
 .voiceWaves { display:flex; align-items:center; justify-content:center; gap:2px; width:90px; height:32px; }
 .voiceWaves .vbar { display:block; width:3px; min-height:5px; border-radius:5px; background:linear-gradient(180deg,#b9aaff,#6c38ff); transition:height .08s linear; }
 .toolButtons.emoji,.attach { color:#9d88ff; }
+
+/* Final responsive top-bar refinement for the Telegram-like layout. */
+.topBarIcon { color: #73caff; background: rgba(115, 202, 255, 0.1); }
+.topBarIcon:hover { color: #fff; background: rgba(115, 202, 255, 0.22); }
+@media (max-width: 680px) {
+  .topBar { padding-inline: 6px; }
+  .topBarStart { min-width: 0; flex: 1; gap: 5px; }
+  .topBarAvatar { width: 32px; height: 32px; flex: 0 0 auto; }
+  .topBarIdentity { min-width: 0; max-width: 76px; }
+  .topBarIdentity strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .topBarActions { gap: 3px; }
+  .topBarActions time { display: none; }
+  .topBarIcon { width: 30px; height: 30px; border-radius: 9px; }
+  .topBarEnd { gap: 3px; }
+}
