@@ -3,7 +3,6 @@ import { AlertCircle, CheckCheck, Clock3, FileText, Reply, Timer } from "lucide-
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/lib/chat-state";
-import { AI_NAME } from "@/lib/ai-friend";
 import { AudioPlayer } from "./AudioPlayer";
 import { MessageText } from "./MessageText";
 
@@ -29,19 +28,18 @@ export const MessageBubble = memo(function MessageBubble({ message, contactName,
   const onDown = (e: PointerEvent) => { if (e.pointerType === "mouse" && e.button !== 0) return; clearLongPress(); longPressTriggered.current = false; start.current = { x: e.clientX, y: e.clientY, axis: null }; if (message.text) longPressTimer.current = setTimeout(() => { longPressTriggered.current = true; void copyMessageText(); }, 550); };
   const onMove = (e: PointerEvent) => { const s = start.current; if (!s) return; const ddx = e.clientX - s.x; const ddy = e.clientY - s.y; if (!s.axis && Math.hypot(ddx, ddy) > 8) { s.axis = Math.abs(ddx) > Math.abs(ddy) ? "h" : "v"; clearLongPress(); } if (s.axis === "h") setDx(Math.max(0, Math.min(SWIPE_MAX, ddx))); };
   const onEnd = () => { clearLongPress(); if (longPressTriggered.current) { longPressTriggered.current = false; start.current = null; setDx(0); return; } if (dx >= SWIPE_TRIGGER) { onReply(message); navigator.vibrate?.(12); } start.current = null; setDx(0); };
-  const bubbleTone = mine ? "chatBubbleOutgoing chat-bubble-out text-white" : fromAi ? "chat-bubble-ai pt-7 text-white" : "chatBubbleIncoming chat-bubble-in text-white";
+  const bubbleTone = mine ? "chatBubbleOutgoing" : "chatBubbleIncoming";
   return (
-    <div className={cn("chatBubbleRow relative flex touch-pan-y select-none px-[11px] py-[3px]", mine ? "justify-end" : "justify-start")} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onEnd} onPointerCancel={onEnd} onPointerLeave={() => start.current && onEnd()} onDoubleClick={() => fromAi ? onAiDoubleTap(message) : onReply(message)}>
+    <div className={cn("chatBubbleMessage touch-pan-y select-none", bubbleTone)} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onEnd} onPointerCancel={onEnd} onPointerLeave={() => start.current && onEnd()} onDoubleClick={() => fromAi ? onAiDoubleTap(message) : onReply(message)} style={{ transform: `translateX(${dx}px)` }}>
       <span aria-hidden className="absolute start-3 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-bubble-in text-primary transition-opacity" style={{ opacity: Math.min(1, dx / SWIPE_TRIGGER) }}><Reply size={16} /></span>
-      <div className={cn("chatBubbleMessage chat-bubble relative max-w-[80%] rounded-[15px] px-3.5 py-2 transition-transform", dx ? "duration-0" : "duration-200", bubbleTone, message.kind === "image" && "p-1.5")} style={{ transform: `translateX(${dx}px)` }}>
-        {!mine && !fromAi && contactAvatarUrl && <img src={contactAvatarUrl} alt="" aria-hidden className="chatBubbleAvatar" />}
-        {fromAi && <><span aria-hidden className="ai-agent-badge absolute -left-1 -top-2 grid h-9 w-9 place-items-center"><img src="/ai-agent-icon.svg" alt="" className="ai-agent-icon h-full w-full object-contain" /></span><span dir="ltr" className="absolute left-9 top-1 text-[15px] font-bold tracking-wide text-white/85">{AI_NAME}</span></>}
+      {!mine && contactAvatarUrl && <img src={contactAvatarUrl} alt="Profile" aria-hidden className="chatBubbleAvatar" />}
+      <div className={cn("chatBubbleBody", fromAi && "chat-bubble-ai", message.kind === "image" && "p-1.5")}>
         {message.replyTo && <div className={cn("mb-1.5 rounded-[12px] border-s-[3px] px-2.5 py-1.5 text-[13px] leading-snug", mine || fromAi ? "border-white/70 bg-black/10 text-white" : "border-white/30 bg-white/[.06] text-white", message.kind === "image" && "mx-1 mt-1")}><div className="font-bold">{message.replyTo.from === "ai" ? "AI" : message.replyTo.from === "me" ? "You" : contactName}</div><div dir="auto" className="line-clamp-2 opacity-85">{message.replyTo.preview}</div></div>}
         {message.kind === "image" && message.mediaUrl && <div className="msg photoMsg"><img src={message.mediaUrl} alt={message.text || "Photo"} draggable={false} /></div>}
         {message.kind === "audio" && message.mediaUrl && <div className="msg voiceMsg"><AudioPlayer src={message.mediaUrl} durationMs={message.durationMs} mine={mine} /></div>}
         {message.kind === "file" && <a href={message.mediaUrl} download={message.fileName} className="flex items-center gap-2.5 py-0.5 underline-offset-2 hover:underline"><FileText size={22} className="shrink-0" /><span dir="auto" className="truncate text-[length:var(--chat-size)]">{message.fileName}</span></a>}
-        {message.text && <p dir="auto" className={cn("whitespace-pre-wrap break-words", fromAi ? "font-medium text-[17px] leading-[1.7]" : "text-[length:var(--chat-size)] leading-[1.45]", message.kind === "image" && "px-2 pt-1.5")} style={fromAi ? { fontFamily: '"Vazirmatn", sans-serif' } : undefined}><MessageText text={message.text} /></p>}
-        <div className={cn("mt-0.5 flex items-center justify-end gap-1 text-[11px]", mine || fromAi ? "text-white/70" : "text-white/55", message.kind === "image" && "px-2 pb-0.5")}>
+        {message.text && <p dir="auto" className={cn("whitespace-pre-wrap break-words", fromAi ? "font-medium text-[16px] leading-[1.55]" : "text-[length:var(--chat-size)] leading-[1.45]", message.kind === "image" && "px-2 pt-1.5")} style={fromAi ? { fontFamily: '"Vazirmatn", sans-serif' } : undefined}><MessageText text={message.text} /></p>}
+        <div className={cn("chatBubbleMeta", mine || fromAi ? "text-white/70" : "text-white/55", message.kind === "image" && "px-2 pb-0.5")}>
           {message.expiresAt && <Timer size={11} aria-label="Self-destructs" />}<span>{timeFmt.format(message.createdAt)}</span>
           {mine && (message.status === "queued" ? <Clock3 size={11} aria-label="Sending" /> : message.status === "failed" ? <AlertCircle size={12} aria-label="Failed" /> : <span className={cn("chatBubbleRead inline-flex", message.status === "seen" && "text-[#71e8c1]")}><CheckCheck size={14} aria-label={message.status === "seen" ? "Read" : "Sent"} /></span>)}
         </div>

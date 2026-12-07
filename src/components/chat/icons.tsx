@@ -123,3 +123,28 @@ export const MicIcon = ({ size, ...p }: P) => (
     <path d="M12 14.5c1.93 0 3.5-1.57 3.5-3.5V5c0-1.93-1.57-3.5-3.5-3.5S8.5 3.07 8.5 5v6c0 1.93 1.57 3.5 3.5 3.5zm-1.4-9.6c0-.77.63-1.4 1.4-1.4s1.4.63 1.4 1.4v6.2c0 .77-.63 1.4-1.4 1.4s-1.4-.63-1.4-1.4V4.9zM17.4 11c0 2.98-2.42 5.4-5.4 5.4S6.6 13.98 6.6 11H4.6c0 3.74 2.79 6.83 6.4 7.33V22h2v-3.67c3.61-.5 6.4-3.59 6.4-7.33h-2z" />
   </svg>
 );
+
+export const VpnReferenceIcon = ({ size, ...p }: P) => (
+  <svg {...base(size, p)} viewBox="0 0 100 100">
+    <rect x="8" y="10" width="84" height="54" rx="7" />
+    <rect x="39" y="64" width="22" height="8" />
+    <rect x="27" y="72" width="46" height="8" rx="4" />
+    <text x="50" y="45" textAnchor="middle" fontSize="18" fontWeight="700" fill="#141413">VPN</text>
+  </svg>
+);
+
+export const AgentReferenceIcon = ({ size, ...p }: P) => (
+  <svg {...base(size, p)} viewBox="0 0 120 120" className="agent-svg" {...p}>
+    <circle className="halo" cx="60" cy="60" r="58" fill="#87CEEB" />
+    <rect x="10" y="68" width="14" height="30" rx="7" fill="#87CEEB" stroke="#4FA8D6" strokeWidth="2" />
+    <rect x="96" y="68" width="14" height="30" rx="7" fill="#87CEEB" stroke="#4FA8D6" strokeWidth="2" />
+    <rect x="28" y="10" width="64" height="50" rx="16" fill="#87CEEB" stroke="#4FA8D6" strokeWidth="2" />
+    <rect x="34" y="20" width="52" height="24" rx="10" fill="#1E3A5F" />
+    <circle cx="49" cy="32" r="5" fill="#E8F8FF" /><circle cx="71" cy="32" r="5" fill="#E8F8FF" />
+    <rect className="mouth" x="46" y="49" width="28" height="7" rx="3.5" fill="#1E3A5F" />
+    <rect x="24" y="62" width="72" height="50" rx="12" fill="#87CEEB" stroke="#4FA8D6" strokeWidth="2" />
+    <rect x="36" y="72" width="48" height="30" rx="4" fill="#fff" />
+    <path d="M36 72 60 90 84 72" fill="none" stroke="#87CEEB" strokeWidth="2.5" strokeLinejoin="round" />
+    <rect x="55" y="84" width="10" height="8" rx="1" fill="#4FA8D6" />
+  </svg>
+);

@@ -7,7 +7,7 @@ import { SELF_DESTRUCT_OPTIONS, type ReplyRef } from "@/lib/chat-state";
 import { formatDuration } from "./AudioPlayer";
 import { EmojiPicker } from "./EmojiPicker";
 import { PhotoEditor } from "./PhotoEditor";
-import { GalleryIcon, PlusCircleIcon, SmileyIcon } from "./icons";
+import { GalleryIcon, MicIcon, PlusCircleIcon, SmileyIcon } from "./icons";
 
 type Props = {
   replyTo: ReplyRef | null;
@@ -255,16 +255,10 @@ export const Composer = memo(function Composer(p: Props) {
         </Popover>
         <button type="button" aria-label="Camera" onClick={() => cameraInput.current?.click()} className={toolBtn}><img src="/icons/control-camera.png" alt="" aria-hidden="true" className="h-7 w-7 object-contain" /></button>
         <button type="button" aria-label="Gallery" onClick={() => galleryInput.current?.click()} className={toolBtn}><GalleryIcon size={28} /></button>
-        <button type="button" aria-label={p.aiActive ? "Turn off SHIWA AI Friend" : "Turn on SHIWA AI Friend"} aria-pressed={p.aiActive} title={p.aiActive ? "رفیق هوشمند فعاله" : "رفیق هوشمند"} onClick={p.onToggleAi} disabled={p.aiBusy} className={cn("ai-action me-2 grid h-[38px] w-[36px] shrink-0 place-items-center rounded-[12px] text-[24px] leading-none transition-all active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", p.aiActive && "on")}>
-          <img src="/icons/control-ai.png" alt="" aria-hidden="true" className="h-7 w-7 object-contain" />
-        </button>
         {timerLabel && p.timerSeconds > 0 && <span className="text-xs text-muted-foreground">Timer · {timerLabel}</span>}
         <div dir="ltr" className="flex shrink-0 items-center gap-2">
           <button type="button" aria-label={p.voiceTyping ? "Stop Persian voice dictation" : "Start Persian voice dictation"} aria-pressed={!!p.voiceTyping} title={p.voiceTyping ? "Stop dictation" : "Persian voice dictation"} onClick={p.onToggleVoiceTyping} onMouseDown={(event) => event.preventDefault()} className={cn("voice-action", p.voiceTyping && "on")}>
-            <img src="/icons/control-voice.png" alt="" aria-hidden="true" className="h-7 w-7 object-contain" />
-          </button>
-          <button type="button" aria-label={p.relayOn ? "Turn off secure VPN relay" : "Turn on secure VPN relay"} aria-pressed={!!p.relayOn} title={p.autoRelay ? "VPN relay on automatically" : p.relayOn ? "VPN relay on" : "VPN relay off"} onClick={p.onRelayToggle} onMouseDown={(event) => event.preventDefault()} className={cn("vpn-action", p.relayOn && "on")}>
-            <img src="/icons/control-vpn.png" alt="" aria-hidden="true" className="h-7 w-7 object-contain" />
+            <MicIcon size={27} />
           </button>
           <button ref={sendButton} type="button" aria-label="Send message" title="Send message" onClick={launchSend} onMouseDown={(event) => event.preventDefault()} onAnimationEnd={onSendAnimationEnd} disabled={!text.trim()} className={cn("send-action", sendLaunching && "launch")}>
             <img className="plane" src="/icons/control-send.png" alt="" aria-hidden="true" />

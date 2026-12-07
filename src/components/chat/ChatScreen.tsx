@@ -40,7 +40,7 @@ import { IntroVideo } from "./IntroVideo";
 import { InviteScreen } from "./InviteScreen";
 import { SHIWA } from "./contact";
 import { useChatSettings } from "./useChatSettings";
-import { IranLiveClock } from "./icons";
+import { AgentReferenceIcon, VpnReferenceIcon } from "./icons";
 
 function showControlCheck() {
   toast.custom(
@@ -2138,87 +2138,67 @@ export function ChatScreen() {
             <b>{Math.min(99, messages.filter((m) => m.from === "them").length)}</b>
           )}
         </button>
-        <div className="dock">
-          <button type="button" className="dockTile" onClick={onCall} aria-label="Voice call">
-            <Phone size={20} />
-            <span>Call</span>
+        <div className="dock" aria-label="Main actions">
+          <button type="button" className="tile tile-call" onClick={onCall} aria-label="Voice call" aria-pressed="false">
+            <span className="ico"><Phone size={24} /></span>
           </button>
           <button
             type="button"
-            className={`dockTile ${relayActive ? "isOn" : ""}`}
+            className={`tile tile-vpn ${relayActive ? "is-active" : ""}`}
             onClick={onProxyToggle}
             aria-label={`Relay ${relayLabel}`}
+            aria-pressed={relayActive}
           >
-            <ShieldCheck size={20} />
-            <span>{relayLabel}</span>
+            <span className="ico"><VpnReferenceIcon size={30} /></span>
           </button>
           <button
             type="button"
-            className={`dockTile agentTile ${aiActive ? "isOn talking" : ""}`}
+            className={`tile tile-agent ${aiActive ? "talking is-active" : ""}`}
             onClick={onToggleAi}
             aria-label="Toggle AI assistant"
+            aria-pressed={aiActive}
             disabled={aiToggleBusy}
           >
-            <Bot size={20} />
-            <span>Agent</span>
+            <span className="ico"><AgentReferenceIcon size={36} /></span>
           </button>
           <button
             type="button"
-            className="dockTile"
+            className="tile tile-chat"
             onClick={() =>
               document.querySelector<HTMLTextAreaElement>("textarea[aria-label=Message]")?.focus()
             }
             aria-label="Focus chat"
+            aria-pressed="false"
           >
-            <MessageCircle size={20} />
-            <span>Chat</span>
+            <span className="ico"><MessageCircle size={24} /></span>
           </button>
           <button
             type="button"
-            className="dockTile"
+            className="tile tile-set"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open settings"
+            aria-pressed="false"
           >
-            <Settings size={20} />
-            <span>Settings</span>
+            <span className="ico"><Settings size={24} /></span>
           </button>
         </div>
       </aside>
       <main className="rightPanel">
         <div className="topBar">
-          <div className="topBarStart">
-            <button
-              type="button"
-              className="topBarIcon"
-              aria-label="Toggle sidebar"
-              onClick={() => document.body.classList.toggle("sidebar-collapsed")}
-            >
-              <Menu size={20} />
-            </button>
-            <img className="topBarAvatar" src={contact.avatarUrl} alt={contact.spokenName} />
-            <div className="topBarIdentity">
-              <strong>{contact.name}</strong>
-              <span>
-                {relayLabel} · {partnerConnected ? "online" : "ready"}
-              </span>
-            </div>
-            <div className="topBarActions" dir="ltr">
-              <IranLiveClock />
-              <button type="button" className="topBarIcon" aria-label="Voice call" onClick={onCall}>
-                <Phone size={19} />
-              </button>
-              <button type="button" className="topBarIcon" aria-label="Video call" onClick={onVideo}>
-                <Video size={19} />
-              </button>
-              <button type="button" className="topBarIcon" aria-label="Settings" onClick={onSettings}>
-                <Settings size={19} />
-              </button>
-            </div>
+          <button type="button" className="go-back" aria-label="Open menu" onClick={() => setDrawerOpen(true)}>
+            <ChevronLeft size={24} />
+          </button>
+          <button type="button" className="trigger" aria-label="Toggle sidebar" onClick={() => document.body.classList.toggle("sidebar-collapsed")}>
+            <Menu size={24} />
+          </button>
+          <div className="leftSide">
+            <p className="chatName">{contact.name}</p>
+            <p className="chatStatus">{partnerConnected ? "Online" : relayLabel}</p>
           </div>
-          <div className="topBarEnd">
+          <div className="rightSide">
             <button
               type="button"
-              className="topBarIcon"
+              className="tbButton otherOptions"
               aria-label="More options"
               onClick={() => setMoreOpen((value) => !value)}
             >
@@ -2249,16 +2229,6 @@ export function ChatScreen() {
           </div>
         </div>
         <section className="convHistory">
-          <div className="contactHero">
-            <img src={contact.avatarUrl} alt={contact.spokenName} />
-            <strong>{contact.name}</strong>
-            <span>{relayLabel} connection</span>
-          </div>
-          {aiActive && (
-            <div role="status" className="presenceLine">
-              <Bot size={14} /> agent فعال
-            </div>
-          )}
           <MessageList
             contact={contact}
             messages={messages}
